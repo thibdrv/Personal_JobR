@@ -6,6 +6,7 @@ Next to it, in .cache: the offers' descriptions (shown in the app), when each wa
 copy of the offers as the app reads them (offers.json), used while jobs.xlsx has not changed since.
 """
 import json
+import re
 import shutil
 import threading
 from collections import Counter
@@ -25,7 +26,8 @@ ONLINE_FILE = CACHE / "online_checks.json"  # link -> date it was last checked
 COLUMNS = [("Trouvée le", 12), ("Nouvelle", 10), ("Catégorie", 24), ("Score", 8), ("Titre", 55), ("Entreprise", 28),
            ("Ville", 22), ("Publiée", 12), ("Expérience", 13), ("Contrat", 15), ("Mode de travail", 15),
            ("Salaire", 20), ("Compétences", 30), ("Site", 14), ("Trouvée par", 20), ("Lien", 50), ("Statut", 18),
-           ("Statut modifié le", 14), ("Notes", 40), ("En ligne", 11), ("Vérifiée le", 12), ("Description", 80)]
+           ("Statut modifié le", 14), ("Notes", 40), ("En ligne", 11), ("Vérifiée le", 12), ("Republiée", 12),
+           ("Description", 80)]
 HEADERS = [header for header, _width in COLUMNS]
 TRANSLATED = {"Nouvelle", "Catégorie", "Expérience", "Contrat", "Mode de travail", "Salaire", "Statut", "En ligne"}
 DESCRIPTION_LENGTH = 30000  # an Excel cell holds at most 32,767 characters
@@ -71,6 +73,37 @@ def Alignment(**style):  # noqa: N802
 def get_column_letter(number: int) -> str:
     from openpyxl.utils import get_column_letter as letter
     return letter(number)
+
+
+def looks_like_company(name: str) -> bool:
+    """A company name has letters and is no amount: "$$" or "to $500" (Djinni's salary marks, read as the company
+    by an earlier version of its reader) are not."""
+    return bool(re.search(r"[^\W\d_]", name)) and not re.search(r"[$€£]\s*\d", name)
+
+
+def clean_company_names() -> int:
+    """Empties the Entreprise cells of jobs.xlsx that hold no company name; returns how many. The search does the
+    same each time it writes the file; this does it at once."""
+    with FILE_LOCK:
+        if not EXCEL_FILE.exists():
+            return 0
+        before = _stamp()
+        workbook = load_workbook(EXCEL_FILE)
+        sheet = _offers_sheet(workbook)
+        headers = _headers(sheet)
+        if "Entreprise" not in headers or "Lien" not in headers:
+            return 0
+        column, link_column = headers.index("Entreprise") + 1, headers.index("Lien") + 1
+        cleaned = []
+        for line in range(2, sheet.max_row + 1):
+            cell = sheet.cell(row=line, column=column)
+            if cell.value and not looks_like_company(str(cell.value)):
+                cell.value = None
+                cleaned.append(sheet.cell(row=line, column=link_column).value)
+        if cleaned:
+            _save_workbook(workbook)
+            _update_quick_copy(before, set(cleaned), {"Entreprise": ""})
+        return len(cleaned)
 
 
 def is_locked() -> bool:

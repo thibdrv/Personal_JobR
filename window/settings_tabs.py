@@ -75,8 +75,9 @@ class SettingsTabs:
                 ttk.Checkbutton(box, text=value(name), variable=variable).pack(side="left", padx=(0, 14))
         self._fields(tab, [
             (_("Compétences (Score)"), ttk.Entry(tab, textvariable=self.skills),
-             _("Chaque compétence trouvée dans l'offre ajoute 1 à son Score : trie par Score pour voir "
-               "d'abord les offres qui te correspondent le mieux.")),
+             _("Chaque compétence trouvée dans l'offre ajoute des points à son Score : 1, ou le poids écrit "
+               "après deux-points (python:3, sql:2). Trie par Score pour voir d'abord les offres qui te "
+               "correspondent le mieux.")),
             (_("Mots obligatoires dans l'offre"), ttk.Entry(tab, textvariable=self.required),
              _("L'offre doit contenir au moins un de ces mots (par exemple sql, python). Vide = pas de condition.")),
             (_("Mots interdits dans l'offre"), ttk.Entry(tab, textvariable=self.forbidden),
@@ -241,7 +242,7 @@ class SettingsTabs:
         if settings is None:
             return False
         app_settings.save(settings)
-        self.status.configure(text=_("Paramètres enregistrés dans {file}.").format(file=app_settings.SETTINGS_FILE.name))
+        self.toast(_("Paramètres enregistrés dans {file}.").format(file=app_settings.SETTINGS_FILE.name))
         return True
 
     def reset_settings(self) -> None:

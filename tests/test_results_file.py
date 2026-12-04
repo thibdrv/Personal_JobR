@@ -125,6 +125,17 @@ class ResultsFile(unittest.TestCase):
         self.assertEqual(results_file.read_rows()[0]["Statut"], "")  # back as it was
         self.assertEqual(len(results_file.backups()), 2)  # the file before the restore was kept
 
+    def test_company_names_that_are_not_names_are_emptied(self):
+        """Djinni's salary marks ("$$", "to $500"), read as the company by an earlier version of its reader."""
+        self.assertTrue(results_file.looks_like_company("King's Choice"))
+        self.assertFalse(results_file.looks_like_company("$$$"))
+        self.assertFalse(results_file.looks_like_company("to $3000"))
+        results_file.write([offer(1, Entreprise="$$"), offer(2, Entreprise="to $500")], [offer(3)], ["data"])
+        results_file.read_rows(with_new=True)  # the quick copy too must follow
+        self.assertEqual(results_file.clean_company_names(), 2)
+        self.assertEqual([row["Entreprise"] for row in results_file.read_rows(with_new=True)], ["", "", "Acme"])
+        self.assertEqual(results_file.clean_company_names(), 0)
+
     def test_descriptions_are_kept_next_to_the_file(self):
         results_file.save_descriptions({"a": "text a", "b": "text b", "c": ""})
         self.assertEqual(results_file.descriptions(), {"a": "text a", "b": "text b"})

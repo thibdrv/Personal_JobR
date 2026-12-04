@@ -20,6 +20,7 @@ _VALUES = [
     'Trouvée par',
     'Statut modifié le',
     'Vérifiée le',
+    'Republiée',
     'Description',
     'non',
     'Trouvée le',

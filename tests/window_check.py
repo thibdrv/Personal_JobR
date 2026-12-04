@@ -93,7 +93,12 @@ def hover_charts(app) -> None:
 
 def main() -> None:
     offers = made_up_offers(60)
+    offers[5]["Republiée"] = "2026-10-02"  # an offer published again
     results_file.write(offers[:8], offers[8:], ["data", "dev"])
+    # what an earlier use left: a filter, a tab, a size not drawn yet ("1x1"); the window must open with it
+    from window import memory
+    memory.save_window_state({"geometry": "1x1+0+0", "zoomed": False, "tab": 0, "sort": ["Score", True],
+                              "filters": {"category": "*all", "status": "*all", "text": "offer", "columns": {}}})
     import app as app_module
     app_module.App._prepare = lambda self: self.messages.put(("ready", None))  # nothing to install here
     root.geometry("1150x780")
@@ -101,6 +106,13 @@ def main() -> None:
     if not wait_for(lambda: app.ready and app.loads and app.loaded == app.loads):
         problems.append("the offers never showed in the table")
         return
+    if app.filter_text.get() != "offer" or app.sort != ("Score", True):
+        problems.append("the filters of the last use were not put back")
+    if root.winfo_width() < 600:
+        problems.append(f"the window opened {root.winfo_width()} pixels wide")
+    app._clear_filters()
+    app.sort = ("", False)
+    app._show_offers()
     if len(app.table.get_children()) != 60:
         problems.append(f"{len(app.table.get_children())} rows in the table, 60 expected")
 
@@ -152,6 +164,62 @@ def main() -> None:
         problems.append("undo did not put back the file as it was")
     step("reading the file again (F5)", app.load_offers)
     wait_for(lambda: app.loaded == app.loads)
+
+    # keys on the table: 2 = Applied, Delete = not interested, 0 = no status
+    app.notebook.select(0)
+    first = app.table.get_children()[0]
+    app.table.selection_set(first)
+    app.table.focus_set()
+    root.update()
+    for key, status in (("2", "Postulé"), ("Delete", "Pas intéressé"), ("0", "")):
+        app.table.event_generate(f"<Key-{key}>" if len(key) == 1 else f"<{key}>")
+        root.update()
+        if app.offers[int(app.table.selection()[0])].get("Statut", "") != status:
+            problems.append(f"the key {key} did not give the status {status!r}")
+    app.files.wait(30)
+
+    # filters kept and given back (what the window remembers, and the views)
+    app.filter_text.set("python")
+    app.column_filters["Site"][0].set("CyprusJobs")
+    kept = app.filters_state()
+    step("clearing the filters", app._clear_filters)
+    step("a view put back", lambda: app.apply_filters_state(kept, ["Score", True]))
+    if app.filters_state() != kept or app.sort != ("Score", True):
+        problems.append("the filters put back are not the ones kept")
+    app._clear_filters()
+
+    # the offer sheet: title, badges, salary compared; the filter chips; a toast
+    app.notebook.select(0)
+    first = app.table.get_children()[0]
+    app.table.selection_set(first)
+    root.update()
+    offer = app.offers[int(first)]
+    if app.sheet_title.cget("text") != offer["Titre"] or not app.sheet_badges.winfo_children():
+        problems.append("the offer sheet does not show the offer")
+    app.column_filters["Site"][0].set("CyprusJobs")
+    root.update()
+    chips = app.chips.winfo_children()
+    if len(chips) != 1 or not app.chips.winfo_ismapped():
+        problems.append(f"{len(chips)} filter chip(s) shown, 1 expected")
+    else:
+        chips[0].invoke()
+        for _round in range(5):
+            root.update()
+        if app.column_filters["Site"][0].get() != app.filter_category.get() or app.chips.winfo_ismapped():
+            problems.append("the chip did not take its filter away")
+    app.toast("test")
+    root.update()
+    if not app.bubble.winfo_ismapped():
+        problems.append("the toast message does not show")
+    if not any(app.table.item(iid, "values")[1].startswith("↻ ") for iid in app.table.get_children()):
+        problems.append("the republished offer has no ↻ before its title")
+
+    # the statistics report (the page; turning it into a PDF needs Edge or Chrome)
+    from datetime import date
+    from window import report
+    page = report.build(app.offers, {}, {}, "all", date.today())
+    if "<svg" not in page or "Offer 1" not in page:
+        problems.append("the report page misses its charts or its offers")
     for name in ("jobs.saving.xlsx",):
         if (results_file.RESULTS / name).exists():
             problems.append(f"{name} was left behind")

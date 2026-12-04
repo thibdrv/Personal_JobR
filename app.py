@@ -22,13 +22,14 @@ from window.common import (APP_DIR, CODE_DIR, DENSITIES, FROZEN, HEADER_COLORS, 
 from window.companies_tab import CompaniesTab
 from window.file_worker import FileWorker
 from window.info_tab import InfoTab
-from window import theme
+from window import memory, stats_view, theme
 from window.results_tab import ResultsTab
 from window.search_tab import SearchTab
 from window.settings_tabs import SettingsTabs
-from window.watchdog import Watchdog
+from window.watchdog import Watchdog, log_error
 
 STARTED = time.monotonic()  # when the app started, for the start time noted in .cache/slow.log
+DEFAULT_SIZE = "1100x760"  # the window at its first opening
 
 
 class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
@@ -56,7 +57,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         self.text_size, self.density = settings["text_size"], settings["density"]
         use_installed_packages()  # openpyxl, for reading jobs.xlsx (missing only before the first install)
         root.title(TITLE)
-        root.geometry("1100x760")
+        root.geometry(DEFAULT_SIZE)
         root.minsize(900, 560)
         scale_fonts(TEXT_SIZES.get(self.text_size, TEXT_SIZES["normal"])[1])  # before the widgets that use them
         # One or the other: on Windows, setting both makes the taskbar fall back to Python's icon
@@ -135,6 +136,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         self.built = True
 
         self._apply_theme()
+        self._restore_window_state()  # after the theme: putting back the filters shows the offer sheet, in its colours
         root.protocol("WM_DELETE_WINDOW", self.close)
         self.watchdog = Watchdog(root, self._where)  # notes in .cache what holds the window, if anything does
         self.start_noted = False
@@ -200,6 +202,10 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         for box in (self.log, self.description):
             box.configure(background="#202020" if dark else "#ffffff", foreground=text, insertbackground=text)
         self.description.tag_configure("match", background="#6b5900" if dark else "#fff176")  # searched words
+        self.description.tag_configure("skill", background="#1f4a2e" if dark else "#dcf3e3",  # skills of your list
+                                       foreground="#c9f2d6" if dark else "#14532d")
+        self.description.tag_configure("heading", font="RJBold")  # parts of the description
+        self.description.tag_raise("match")
         self._style_texts()
         for status, (light, dark_color) in STATUS_ROWS.items():
             self.table.tag_configure(f"status{STATUSES.index(status)}", background=dark_color if dark else light)
@@ -312,6 +318,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
             command = [sys.executable, *sys.argv[1:]]
         else:
             command = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
+        self._remember_window_state()
         self.files.wait(20)
         release_window_lock()
         subprocess.Popen(command, cwd=APP_DIR, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
@@ -360,6 +367,55 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         shown = darker if hover and self.search_look != "preparing" else color
         self.search_button.configure(background=shown, activebackground=darker)
 
+    def _remember_window_state(self) -> None:
+        """What the next opening puts back: the window's size and place, the tab, the filters and sort of the
+        Results, the period and sub-tab of Statistics (in .cache/window.json)."""
+        try:
+            zoomed = self.root.state() == "zoomed"
+            memory.save_window_state({
+                "geometry": self.normal_geometry if zoomed else self.root.geometry(), "zoomed": zoomed,
+                "tab": self.notebook.index("current"), "filters": self.filters_state(), "sort": list(self.sort),
+                "stats_period": stats_view._chosen["period"], "stats_page": stats_view._chosen.get("page", 0)})
+        except tk.TclError:
+            pass  # the window is already going: nothing to remember
+
+    def _restore_window_state(self) -> None:
+        """Puts back what the last use left. Never stops the app from opening: what can't be put back is skipped
+        (and noted in .cache/errors.log)."""
+        try:
+            self._put_back(memory.window_state())
+        except Exception as error:  # noqa: BLE001 - a remembered state must never keep the window from opening
+            log_error(error)
+
+    def _put_back(self, state: dict) -> None:
+        place = memory.place_on_screen(state.get("geometry", ""), self.root.winfo_screenwidth(),
+                                       self.root.winfo_screenheight())
+        if place:
+            self.root.geometry(place)
+        self.normal_geometry = place or DEFAULT_SIZE  # the size to give back after a maximised use
+        if state.get("zoomed") and os.name == "nt":
+            self.root.state("zoomed")  # normal_geometry: the size to give back when it is no longer maximised
+        if isinstance(state.get("filters"), dict):
+            self.apply_filters_state(state["filters"], state.get("sort"))
+        if state.get("stats_period") in {key for key, _name, _days in stats_view.PERIODS}:
+            stats_view._chosen["period"] = state["stats_period"]
+        if isinstance(state.get("stats_page"), int):
+            stats_view._chosen["page"] = state["stats_page"]
+        if isinstance(state.get("tab"), int) and 0 <= state["tab"] < len(self.notebook.tabs()):
+            self.notebook.select(state["tab"])
+
+    def toast(self, text: str, seconds: float = 2.6) -> None:
+        """A short message in a bubble at the bottom right of the window, gone after a few seconds."""
+        old = getattr(self, "bubble", None)
+        if old is not None:
+            old.destroy()
+        dark = self.theme == "dark"
+        self.bubble = tk.Label(self.root, text=text, font="RJText", padx=14, pady=8, wraplength=420, justify="left",
+                               background="#e9e9e6" if dark else "#2b2b2b", foreground="#111111" if dark else "#ffffff")
+        self.bubble.place(relx=1.0, rely=1.0, x=-24, y=-108, anchor="se")  # above the buttons of the bottom
+        bubble = self.bubble
+        self.root.after(int(seconds * 1000), lambda: bubble.destroy() if bubble.winfo_exists() else None)
+
     def _where(self) -> str:
         """The tab on screen (and the sub-tab of Statistics), for the slow moments noted in .cache/slow.log."""
         where = self.notebook.tab("current", "text")
@@ -389,6 +445,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
                 return  # Cancel, or settings that can't be saved (a number field left empty)
         self.status.configure(text=_("Enregistrement…"))
         self.root.update_idletasks()
+        self._remember_window_state()
         self.files.wait(20)  # the last status or note changes reach jobs.xlsx before the app stops
         self.root.destroy()
 
@@ -487,7 +544,15 @@ def main() -> None:
         sys.exit(0)
     use_own_taskbar_button()
     window = tk.Tk()
-    App(window)
+    try:
+        App(window)
+    except Exception as error:  # the window could not be built: say so, instead of closing without a word
+        log_error(error)
+        messagebox.showerror(TITLE, _("L'application n'a pas pu s'ouvrir ({error}). Les détails sont dans le fichier "
+                                      ".cache/errors.log : envoie-le pour que le problème soit corrigé.").format(
+                                          error=error))
+        window.destroy()
+        sys.exit(1)
     window.mainloop()
 
 

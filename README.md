@@ -49,7 +49,7 @@ Pour mettre à jour, télécharge la nouvelle version et remplace les fichiers d
 
 ## Utilisation
 
-L'onglet **Informations** de l'application explique simplement comment l'utiliser, et ce qu'est le **Score** : le nombre de tes compétences (onglet *Autres filtres*, champ « Compétences (Score) ») que l'offre cite dans son titre ou sa description, 1 point par compétence trouvée.
+L'onglet **Informations** de l'application explique simplement comment l'utiliser, et ce qu'est le **Score** : les points des compétences (onglet *Autres filtres*, champ « Compétences (Score) ») que l'offre cite dans son titre ou sa description, 1 point par compétence trouvée, ou le poids que tu lui donnes (`python:3, sql:2, excel` : Python vaut 3 points, SQL 2, Excel 1).
 
 1. Règle tes paramètres dans les onglets (voir plus bas), puis clique sur le bouton vert **Lancer la recherche**. Pendant la recherche, il devient rouge : **Arrêter la recherche**.
 2. La barre en bas montre l'étape en cours, le temps écoulé et le temps restant estimé (calculé à partir des recherches précédentes, puis de la vitesse de lecture des offres). Le détail s'affiche dans l'onglet **Recherche**, avec le temps mis par chaque site. Une recherche a trois étapes : chercher sur les sites, lire chaque nouvelle offre, puis vérifier que les offres déjà dans le fichier sont encore en ligne.
@@ -65,24 +65,38 @@ Toutes les offres du fichier, les nouvelles en jaune, les expirées en gris.
 - Devant chaque offre, **une pastille de couleur pour sa catégorie** (les mêmes couleurs que dans Excel) et **un badge pour son statut** : jaune À voir, bleu Postulé, vert Entretien, rouge Refusé, gris Pas intéressé. Le statut est aussi écrit dans sa colonne, et **la ligne entière prend une teinte pâle** : bleue pour Postulé, verte pour Entretien, rouge pour Refusé, grise pour Pas intéressé (le jaune des nouvelles offres passe avant).
 - Clique sur un titre de colonne pour trier (un second clic inverse l'ordre). Trier par **Score** montre d'abord les offres qui citent le plus de tes compétences.
 - Clique sur une offre pour **lire sa description** en dessous du tableau (la séparation se déplace à la souris). Pour les offres trouvées avant cette version, clique sur « Charger la description ».
+- **La fiche de l'offre**, sous le tableau : son titre (un clic l'ouvre), l'entreprise, la ville et le site, des étiquettes (Score, statut, nouvelle, republiée, expirée, catégorie, mode, contrat, expérience), son salaire **comparé à la médiane de sa catégorie** (« 1 875 € par mois · 9 % au-dessus de la médiane des offres « french / sales / support » (1 725 €, 66 offres) » ; sans comparaison quand moins de 3 offres de la catégorie donnent un salaire), ses dates, et sa description découpée en paragraphes (Responsibilities, Requirements, Benefits… en gras, une puce par ligne), avec tes compétences trouvées surlignées en vert.
+- **Les filtres actifs en étiquettes** au-dessus du tableau (« Site : Djinni ✕ », « « python » ✕ ») : un clic sur une étiquette retire ce filtre.
+- Ce que tu viens de faire (statut, note, vue, lien copié, annulation, paramètres enregistrés) s'affiche quelques secondes dans une **bulle** en bas à droite.
 - Double-clique sur une offre pour l'ouvrir dans ton navigateur.
 - Sélectionne une ou plusieurs offres (Ctrl+clic ou Maj+clic) et choisis un statut dans le menu **Statut** : À voir, Postulé, Entretien, Refusé, Pas intéressé, ou « Effacer le statut ». Il est enregistré dans `jobs.xlsx`.
 - **Clic droit sur une offre** : l'ouvrir, changer son statut, copier son lien, annuler, actualiser.
 - `F5` actualise la liste (après avoir modifié `jobs.xlsx` dans Excel, par exemple).
+- **Raccourcis** : `Ctrl+F` va dans la case Rechercher (`Échap` la vide) ; dans le tableau, les touches `1` à `5` donnent un statut aux offres sélectionnées (1 À voir, 2 Postulé, 3 Entretien, 4 Refusé, 5 Pas intéressé), `0` l'efface, `Suppr` les met en « Pas intéressé ». Sur Mac, `Cmd` remplace `Ctrl`.
+- **Vues** : le menu « Vues » enregistre la combinaison de filtres et le tri du moment sous un nom (par exemple « Data à Limassol »), pour la retrouver en un clic ; il permet aussi d'en supprimer une. Les vues sont gardées dans `views.json`, à côté de `settings.json`.
+- **L'application se souvient** d'une fois sur l'autre de tes filtres, de ton tri, de l'onglet ouvert, de la taille et de la place de la fenêtre (même agrandie), de la période et du sous-onglet de Statistiques (dans `.cache/window.json`). Les filtres sont gardés sous leur nom français : ils marchent encore après un changement de langue.
 - Écris une **note** (« contact : Maria », « salaire à négocier »…) puis « Enregistrer la note » ou Entrée : elle va dans la colonne Notes.
 - **Annuler** (ou `Ctrl+Z` hors d'un champ de texte) reprend le dernier changement de statut ou de note, jusqu'à 20 en arrière, dans l'application et dans `jobs.xlsx`.
 
 ### L'onglet Statistiques
 
-Il est rangé en quatre sous-onglets, chacun avec ses chiffres clés en haut, dans des cartes à bord coloré :
-- **Vue d'ensemble** : offres dans le fichier, nouvelles, expirées, salaire médian ; les offres trouvées par semaine, tes candidatures par statut et les offres par catégorie.
-- **Offres** : par catégorie, par site, par ville et par mode de travail (sur place, hybride, télétravail).
-- **Candidatures** : candidatures envoyées, entretiens, taux de réponse, offres à voir ; tes candidatures par statut et par semaine (d'après la date du statut).
-- **Salaires** : salaire médian et nombre d'offres qui donnent un salaire ; salaire médian par catégorie et par ville.
+En haut, choisis la **période** : dernière semaine, 2 ou 3 dernières semaines, 30 derniers jours, 3 derniers mois ou tout. Elle vaut pour tous les graphiques (les offres trouvées pendant la période, les candidatures dont le statut a été choisi pendant la période). Puis quatre sous-onglets, un rôle chacun, sans graphique en double :
+- **Vue d'ensemble** : une phrase qui résume les derniers jours (« Ces 7 derniers jours : 128 offres trouvées (▲ +12 par rapport aux 7 jours d'avant) · sur la période : 10 candidatures envoyées, 2 entretiens · 2 offres à voir »), les chiffres clés, et les offres trouvées par semaine, avec sous chaque semaine le **nombre de recherches** lancées (et terminées) cette semaine-là. En dessous, **Limassol, Nicosie et Larnaca** côte à côte sur la période : nombre d'offres, part de toutes les offres, salaire moyen et salaire médian (sur les offres qui donnent un salaire en euros, dont le nombre est indiqué).
+- **Offres** : une phrase « à retenir » (« Djinni apporte 37 % des offres · 61 % en télétravail · french / sales / support : +321 offres en 2 semaines »), le mode de travail et l'expérience demandée en une barre découpée chacun, les catégories semaine par semaine (un tableau coloré, avec le total), ce que chaque site t'apporte (offres gardées, part, offres trouvées à la dernière recherche avant tes filtres, date de sa dernière offre, durée : un site qui ne trouve rien peut être décoché), les entreprises qui recrutent le plus et les offres par ville.
+- **Candidatures** : offres à voir, candidatures envoyées, entretiens, taux de réponse ; tes candidatures par statut et par semaine (d'après la date du statut).
+- **Salaires** : salaire médian, nombre d'offres qui donnent un salaire et part de celles qui payent au moins ton salaire minimum (réglé dans *Autres filtres*) ; pour chaque catégorie et chaque ville, la fourchette des salaires (du plus bas au plus haut, avec un point sur la médiane ; en gris quand elle repose sur moins de 3 offres) ; les offres par tranche de salaire, avec une ligne à ton minimum ; les 10 offres les mieux payées (double-clic pour en ouvrir une).
+
+Les chiffres clés sont dans des cartes à bord coloré ; celle des 7 derniers jours dit aussi si c'est plus ou moins que les 7 jours d'avant (en vert ou en rouge). Chaque barre donne son nombre et sa part du graphique, par exemple « 172 · 55 % ». Les graphiques par semaine commencent à la première semaine qui a des offres (6 mois au plus) et donnent le chiffre de chaque semaine, avec en dessous son **évolution par rapport à la semaine d'avant** (▲ +34 en vert, ▼ -97 en rouge, = si c'est pareil). Les semaines y sont comptées entières, même quand la période commence en milieu de semaine ; la semaine en cours est signalée en passant la souris. L'historique garde les 500 dernières recherches terminées (dans `.cache/history.json`) ; une recherche arrêtée avant la fin n'y est pas comptée. Les versions précédentes n'en gardaient que 20 : pour les semaines plus anciennes que cet historique, le nombre de recherches n'est pas affiché. Les noms sont écrits en entier (coupés avec « … » seulement s'ils sont vraiment trop longs, et donnés en entier en passant la souris). **Un clic** sur une catégorie, un site, une ville, une entreprise, un mode de travail ou un statut ouvre l'onglet Résultats avec seulement ces offres (le bouton « Tout afficher » les remet toutes). Les sous-onglets défilent quand leurs graphiques ne tiennent pas dans la fenêtre. Un graphique vide dit quoi faire pour le remplir (lancer une recherche, choisir un statut, une période plus longue).
 
 La couleur d'une barre suit sa valeur, comparée à la plus haute barre du graphique, sur un dégradé continu : anthracite et rouge pour les plus faibles, orange sable au milieu, olive, vert puis vert clair pour les plus élevées (une légende le rappelle en haut de l'onglet ; en thème sombre, le dégradé part d'un gris plus clair, car une barre anthracite ne se verrait pas). Passe la souris sur une barre pour voir sa valeur. Le taux de réponse compte les offres en « Entretien » ou « Refusé » parmi celles où tu as postulé.
 
+**Exporter en PDF** (à côté de la période) enregistre un rapport de ces statistiques pour la période choisie dans `results/rapport_2026-12-04_11-30.pdf` et l'ouvre : chiffres clés, offres par semaine, les trois villes, catégories, sites, salaires, candidatures. Edge (toujours là sous Windows) ou Chrome le fabrique en arrière-plan, sans s'ouvrir ; sans eux, le rapport s'ouvre dans le navigateur, à enregistrer en PDF avec `Ctrl+P`.
+
 Les salaires comptés sont ceux des offres qui en donnent un en euros (brut par mois ; pour une fourchette, son milieu). Chaque barre indique sur combien d'offres elle repose, par exemple « 1 850 € (12) » : une médiane sur 2 offres est une indication, pas une règle. Les quartiers sont rattachés à leur ville (Strovolos à Nicosie, Ypsonas à Limassol…). Utile pour savoir quoi demander en entretien.
+
+### Les offres republiées
+
+Une offre qui revient — même titre, même entreprise, nouveau lien — alors que la première a expiré ou a quitté le fichier est gardée et marquée **republiée**, avec la date où elle avait été vue la première fois (colonne Republiée, `↻` devant son titre, étiquette dans sa fiche). C'est souvent le signe d'un poste difficile à pourvoir : une bonne occasion de postuler. Tant que la première est encore en ligne, la nouvelle est un simple doublon (la même offre sur un autre site) et n'est pas ajoutée. La recherche se souvient des offres vues pendant 400 jours (`.cache/offers_seen.json`).
 
 ### Les offres expirées
 
@@ -97,7 +111,7 @@ Les salaires comptés sont ceux des offres qui en donnent un en euros (brut par 
 | Trouvée le | Date de la recherche qui l'a trouvée |
 | Nouvelle | « oui » pour les offres de la dernière recherche (les jaunes), pour les filtrer dans Excel |
 | Catégorie | Le type de poste (data, dev…). Pour CareerFinders et EmeraldZebra, si le titre ne correspond à aucun type, c'est leur propre catégorie (« Forex », « FinTech »…). Pour les entreprises suivies, si tu as coché « Garder aussi leurs offres… » : « Entreprises suivies » |
-| Score | Le nombre de tes compétences citées dans l'offre |
+| Score | Les points des compétences citées dans l'offre (1 chacune, ou leur poids) ; recalculé pour toutes les offres à chaque recherche, avec tes poids du moment |
 | Titre, Entreprise, Ville | L'offre |
 | Publiée | Date de publication, quand le site la donne |
 | Expérience | Ce que l'offre demande : « 2+ ans », « junior » (d'après le titre) ou « non précisé » |
@@ -111,6 +125,7 @@ Les salaires comptés sont ceux des offres qui en donnent un en euros (brut par 
 | Notes | Pour toi, comme Statut |
 | En ligne | « oui », « expirée », ou vide tant que l'offre n'a pas été vérifiée |
 | Vérifiée le | La dernière fois que l'application a vérifié que l'offre est en ligne |
+| Republiée | La date où l'offre avait été vue la première fois, quand elle revient après avoir expiré ou quitté le fichier (`↻` devant son titre dans l'application) |
 | Description | Le texte de l'offre, le même que dans l'application |
 
 **Feuille « Résumé »** : le nombre d'offres par catégorie, par site et par statut (ces chiffres suivent tes changements dans Excel), par semaine, et le nombre d'offres expirées.
@@ -149,7 +164,7 @@ Tout se règle dans la fenêtre et s'enregistre dans `settings.json` : bouton «
 - *Télétravail : zones acceptées* et *Pages lues par site et par recherche*.
 
 **Autres filtres** :
-- *Compétences (Score)* : chaque compétence citée dans l'offre ajoute 1 à son Score.
+- *Compétences (Score)* : chaque compétence citée dans l'offre ajoute 1 à son Score, ou son poids écrit après deux-points : `python:3, sql:2, excel`.
 - *Mots obligatoires* : l'offre doit en contenir au moins un. *Mots interdits* : l'offre est écartée si elle en contient un (« commission only »…).
 - *Entreprises exclues*.
 - *Contrats acceptés* et *Modes de travail acceptés*. Une offre qui ne précise rien est toujours gardée.
@@ -245,13 +260,15 @@ Sur GitHub, `.github/workflows/tests.yml` lance les tests après chaque envoi de
 - Les fichiers (`jobs.xlsx`, `settings.json`, les fichiers de `.cache`) sont d'abord écrits à côté, puis mis à la place de l'ancien d'un seul coup : si le PC s'éteint pendant un enregistrement, l'ancien fichier reste intact. Un `settings.json` illisible (modifié à la main, par exemple) est mis de côté dans `settings.broken.json` et l'application repart des paramètres par défaut.
 - Dans toutes les langues de l'application (français, anglais, grec), une espace précède ? ! : ; (en grec, « ; » est le point d'interrogation). Elle est insécable, comme celle à l'intérieur des « » : la ponctuation ne se retrouve jamais seule en début de ligne. Un test vérifie qu'aucune phrase, dans aucune langue, ne l'oublie.
 - Windows, Mac et Linux : sur Mac, les raccourcis utilisent Cmd (Cmd+S, Cmd+Z) au lieu de Ctrl, dans les menus et l'onglet Informations aussi ; sous Linux, la molette fait défiler les onglets de réglages comme ailleurs. `tests/test_platforms.py` vérifie ces deux points sur n'importe quel système.
+- Le nom d'entreprise d'une offre est vidé quand ce n'en est pas un (« $$ », « to $500 ») : une ancienne version du lecteur de Djinni prenait son indicateur de salaire pour l'entreprise. La recherche le fait à chaque fois pour tout le fichier, et le test des sites en ligne vérifie que chaque site donne de vrais noms.
 - L'application ne s'ouvre qu'une fois : un double-clic de trop ramène la fenêtre déjà ouverte au premier plan, au lieu d'en ouvrir une seconde qui enregistrerait `jobs.xlsx` en même temps.
 - Pour démarrer vite, les onglets de réglages et Statistiques ne sont construits que la première fois que tu les ouvres.
 - Si un site ne répond pas, il est sauté et les autres continuent. Si un site ne renvoie plus rien alors qu'il donnait des offres avant, la fin de la recherche le signale : il a sûrement changé sa présentation, et il faudra adapter son code dans le dossier `sources`.
 - Une offre dont la page n'a pas pu être lue est gardée avec « page non lue » dans Expérience.
 - La lecture de l'expérience, des langues, du contrat et du salaire se base sur le texte de l'offre : elle peut se tromper sur une formulation inhabituelle.
 - L'API gratuite de Remotive ne donne plus qu'une dizaine d'offres récentes, donc elle trouve rarement quelque chose. Relocate.me ne laisse lire que ses dernières offres, tous pays confondus : il en trouve peu à Chypre.
-- LinkedIn, Indeed, Glassdoor, Careerjet et Jooble ne sont pas inclus : ils bloquent les programmes de ce genre.
+- LinkedIn, Indeed, Glassdoor, Careerjet et Jooble ne sont pas inclus : ils bloquent les programmes de ce genre. Arbeitnow non plus (son site et son interface sont derrière la vérification anti-robots de Cloudflare), ni Bazaraki, dont les conditions d'utilisation interdisent la lecture automatique de ses annonces.
+- **EuroTechJobs** est lu par sa page des offres à Chypre (postes tech : Wargaming, Aylo, Amdocs, Playtech…) ; comme pour Relocate.me, seules les offres qui correspondent à un de tes postes sont gardées.
 
 ## Utilisation responsable
 

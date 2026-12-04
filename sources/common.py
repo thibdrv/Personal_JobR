@@ -29,6 +29,8 @@ class Job:
     work_mode: str = ""  # "Sur place", "Hybride", "Télétravail" (settings.WORK_MODES), when known
     salary: tuple[int, int, str] | None = None  # (lowest, highest, currency) gross per month
     skills: list[str] = field(default_factory=list)  # skills from the settings found in the posting
+    score: int = 0  # what those skills are worth (their weights in the settings)
+    republished: str = ""  # the day this offer was first seen, when it comes back after leaving (or expiring)
 
 
 @dataclass

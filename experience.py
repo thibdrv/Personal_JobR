@@ -170,7 +170,24 @@ def salary_text(salary: tuple[int, int, str] | None) -> str:
     return f"{amount.replace(',', ' ')} {currency}/mois"
 
 
+def skill_weight(skill: str) -> tuple[str, int]:
+    """A skill of the settings and what it is worth: "python:3" -> ("python", 3); without a weight, 1."""
+    match = re.fullmatch(r"\s*(.+?)\s*:\s*(\d+)\s*", skill)
+    return (match.group(1), max(1, int(match.group(2)))) if match else (skill.strip(), 1)
+
+
 def skills_found(text: str, skills: list[str]) -> list[str]:
-    """The skills the posting mentions, in the order of the list."""
-    return [skill for skill in skills
-            if skill.strip() and re.search(rf"(?<![\w]){re.escape(skill.strip())}(?![\w])", text, re.IGNORECASE)]
+    """The skills the posting mentions (their names, without the weight), in the order of the list."""
+    found = []
+    for skill in skills:
+        name, _weight = skill_weight(skill)
+        if name and re.search(rf"(?<![\w]){re.escape(name)}(?![\w])", text, re.IGNORECASE):
+            found.append(name)
+    return found
+
+
+def score(found: list[str], skills: list[str]) -> int:
+    """The Score of an offer: the weights of the skills it mentions (1 each without a weight); a skill no longer
+    in the list counts no more."""
+    weights = {name.lower(): weight for name, weight in map(skill_weight, skills)}
+    return sum(weights.get(name.strip().lower(), 0) for name in found if name.strip())

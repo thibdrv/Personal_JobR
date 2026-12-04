@@ -11,6 +11,19 @@ from window.common import company_from_link
 CITIES = ["nicosia", "limassol", "ypsonas", "larnaca"]
 
 
+class Republished(unittest.TestCase):
+    def test_duplicate_or_republished(self):
+        """The same title at the same company: a duplicate while the first one is online, published again once it
+        expired or left the file."""
+        rows = [{"Titre": "Data Analyst", "Entreprise": "Acme Ltd", "Trouvée le": "2026-11-02", "En ligne": "oui"},
+                {"Titre": "Web Developer", "Entreprise": "Acme", "Trouvée le": "2026-10-20", "En ligne": "expirée"}]
+        online, first = retrieve_jobs.seen_before(rows, {"sales agent @ globex": "2026-09-01"})
+        self.assertIn(retrieve_jobs._offer_key("Data Analyst", "ACME"), online)  # still online: a duplicate
+        self.assertNotIn(retrieve_jobs._offer_key("Web Developer", "Acme"), online)  # expired: may come back
+        self.assertEqual(first[retrieve_jobs._offer_key("Web Developer", "Acme")], "2026-10-20")
+        self.assertEqual(first["sales agent @ globex"], "2026-09-01")  # gone from the file, still remembered
+
+
 class Area(unittest.TestCase):
     def test_kept(self):
         for location in ("Limassol, Cyprus", "Cyprus, Ypsonas", "Cyprus", "Republic of Cyprus", "Remote", "",

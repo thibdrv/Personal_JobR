@@ -155,7 +155,7 @@ class Scrollable(ttk.Frame):
         bar.pack(side="right", fill="y")
         for widget in (self.canvas, self.inner):
             widget.bind("<Enter>", lambda e: self._listen_to_wheel(True))
-            widget.bind("<Leave>", lambda e: self._listen_to_wheel(False))
+            widget.bind("<Leave>", lambda e: self._left())
 
     # The wheel: <MouseWheel> on Windows and Mac; on Linux, button 4 (up) and button 5 (down)
     WHEEL_EVENTS = ("<MouseWheel>", "<Button-4>", "<Button-5>")
@@ -166,6 +166,18 @@ class Scrollable(ttk.Frame):
                 self.bind_all(event, self._wheel)
             else:
                 self.unbind_all(event)
+
+    def _left(self) -> None:
+        """The pointer left the frame, or only went onto something inside it (a chart, a field): the wheel goes
+        on scrolling the frame in that case."""
+        try:
+            widget = self.winfo_containing(*self.winfo_pointerxy())
+        except (KeyError, tk.TclError):  # over a part of a menu or a list that Tk doesn't name
+            widget = None
+        while widget is not None and widget is not self:
+            widget = widget.master
+        if widget is None:
+            self._listen_to_wheel(False)
 
     def _wheel(self, event) -> None:
         if self.inner.winfo_height() > self.canvas.winfo_height():

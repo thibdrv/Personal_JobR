@@ -62,6 +62,12 @@ def apply(root: tk.Tk, theme: str) -> dict[str, str]:
         style.configure(name, background=c["bg"], foreground=c["text"], focusthickness=0)
         style.map(name, background=[("active", c["bg"])])
 
+    # the filter chips of the Results tab: "Site : Djinni  ✕"
+    style.configure("Chip.TButton", background=c["select"], foreground=c["text"], bordercolor=c["select"],
+                    lightcolor=c["select"], darkcolor=c["select"], padding=(8, 1), relief="raised")
+    style.map("Chip.TButton", background=[("active", c["hover"])], lightcolor=[("active", c["hover"])],
+              darkcolor=[("active", c["hover"])], bordercolor=[("active", c["accent"])])
+
     # tabs
     style.configure("TNotebook", background=c["bg"], bordercolor=c["border"], lightcolor=c["bg"], darkcolor=c["bg"],
                     tabmargins=(0, 2, 0, 0))

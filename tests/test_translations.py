@@ -58,6 +58,8 @@ def values_shown_translated() -> set[str]:
             *common.WEEKDAYS, common.ALL, common.NO_STATUS, common.NOT_STATED, *results_file.HEADERS,
             *(name for name, _factor in [*common.TEXT_SIZES.values(), *common.DENSITIES.values()]),
             *(name for name, _tiles, _charts in stats_view.PAGES),
+            *(name for _key, name, _days in stats_view.PERIODS),
+            *stats_view.EXPERIENCE_BANDS,
             *(text for text, _color, _hover in common.SEARCH_BUTTON.values()),
             *results_file.SHEETS, *(heading for heading, _width in common.TABLE_COLUMNS.values()),
             retrieve_jobs.FOLLOWED, results_file.ONLINE, results_file.EXPIRED, "non",
@@ -101,7 +103,8 @@ class Translations(unittest.TestCase):
             with self.subTest(language=code):
                 missing = []
                 for text in found:
-                    plain = re.sub(r"\{[^}]*\}|https?://\S+|\d:\d", "", text)  # placeholders, links, times aside
+                    # placeholders, links, times (09:30) and skill weights to type as they are (python:3) aside
+                    plain = re.sub(r"\{[^}]*\}|https?://\S+|\d:\d|\b\w+:\d+\b", "", text)
                     if re.search(rf"[^\s{i18n.NO_BREAK_SPACE}][?!:;]", plain):
                         missing.append(text)
                 self.assertEqual(sorted(missing), [], "add a space before ? ! : ; in these texts")

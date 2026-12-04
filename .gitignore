@@ -3,6 +3,7 @@ results/
 .cache/
 settings.json
 settings.broken.json
+views.json
 *.saving
 ~$*.xlsx
 

@@ -57,7 +57,11 @@ def djinni(session, keyword: str, settings: Settings) -> list[Job]:
                        (span.get("class") or [])]
             place = clean(_text(card, ".location-text"))
             mode = next((d for d in details if re.search(r"remote|office|hybrid", d, re.IGNORECASE)), "")
-            company = card.select_one("header .col span")
+            # The company: the grey name under the title. Not the salary level ("$$$", with a tooltip), the salary
+            # ("to $500") nor the "confirmed hires" mark next to it
+            company = card.select_one("header .col span.text-secondary.fw-medium") or next(
+                (span for span in card.select("header .col span") if not span.get("title")
+                 and re.search(r"[^\W\d_]", span.get_text()) and not re.search(r"[$€£]", span.get_text())), None)
             updated = next((clean(span.get_text()) for span in card.select("span[title]")
                             if re.search(r"ago|yesterday|today", span.get_text())), "")
             job = Job(
@@ -99,6 +103,41 @@ def relocate(session, settings: Settings) -> list[Job]:
                 url=urljoin("https://relocate.me", link["href"]),
             ))  # no search: only the offers that fit one of your job types are kept
         if not titles or f"page={page + 1}" not in html:
+            break
+    return jobs
+
+
+def eurotechjobs(session, settings: Settings) -> list[Job]:
+    """EuroTechJobs (tech jobs in Europe): its page of offers in Cyprus, read in full.
+
+    No search there: only the offers that fit one of your job types are kept.
+    """
+    jobs: list[Job] = []
+    seen: set[str] = set()
+    for page in range(1, settings.max_pages + 1):
+        html = fetch(session, "https://www.eurotechjobs.com/jobs/cyprus", {"page": page} if page > 1 else None)
+        found = 0
+        for item in BeautifulSoup(html, "html.parser").select("ul.searchList > li"):
+            link = next((a for a in item.select("a[href*='/job_display/']") if a.get_text(strip=True)), None)
+            if not link:
+                continue  # the job-alert box between the offers
+            url = urljoin("https://www.eurotechjobs.com", link["href"])
+            if url in seen:
+                continue
+            seen.add(url)
+            found += 1
+            tags = [clean(tag.get_text()) for tag in item.select(".badge")]
+            summary = item.select_one(".row .col-sm-12")
+            jobs.append(Job(
+                source="EuroTechJobs",
+                title=clean(link.get_text()),
+                company=clean(_text(item, ".companyName")),
+                location=clean(_text(item, ".location")) or "Cyprus",
+                url=url,
+                posted=clean(_text(item, ".postedDate")).removeprefix("Posted ").strip(),  # "24 days ago"
+                description=clean((summary.get_text(" ") if summary else "") + " " + ", ".join(tags)),
+            ))
+        if not found:
             break
     return jobs
 

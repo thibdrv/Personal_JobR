@@ -7,6 +7,7 @@ to run them (Windows):
     .venv\\Scripts\\python.exe -m unittest tests.test_sites_online -v
 """
 import os
+import re
 import unittest
 
 import settings as app_settings
@@ -36,6 +37,10 @@ class Sites(unittest.TestCase):
         self.assertTrue(jobs, f"{site}: no offer at all, the site may have changed its layout")
         broken = [job for job in jobs if not job.title or not job.url.startswith("http")]
         self.assertFalse(broken, f"{site}: offers without a title or a link, e.g. {broken[:1]}")
+        # a company is a name, not "$$" or "to $500" (Djinni once put its salary marks there)
+        odd = [job.company for job in jobs if job.company and (not re.search(r"[^\W\d_]", job.company)
+                                                               or re.search(r"[$€£]\s*\d", job.company))]
+        self.assertFalse(odd, f"{site}: company names that are not names, e.g. {odd[:3]}")
 
     def test_sites_with_a_search(self):
         self.assertEqual(set(SEARCHES) | set(FEEDS), set(SOURCES), "a site in sources/ has no test here")
@@ -49,7 +54,7 @@ class Sites(unittest.TestCase):
                 self.assert_offers(load(new_session()), site)
 
     def test_sites_read_in_full(self):
-        for site in ("careerfinders", "emeraldzebra"):
+        for site in ("careerfinders", "emeraldzebra", "eurotechjobs"):
             with self.subTest(site=site):
                 self.assert_offers(BROWSE_SOURCES[site](new_session(), SETTINGS), site)
         # Relocate.me rarely has an offer in Cyprus: check that its list of offers is still readable

@@ -1,8 +1,8 @@
 """Reading a posting: experience, languages, contract, work mode, salary and skills (experience.py)."""
 import unittest
 
-from experience import (contract_type, requires_language, salary_range, salary_text, skills_found, work_mode,
-                        years_required)
+from experience import (contract_type, requires_language, salary_range, salary_text, score, skill_weight,
+                        skills_found, work_mode, years_required)
 
 
 class YearsRequired(unittest.TestCase):
@@ -88,6 +88,17 @@ class Skills(unittest.TestCase):
         text = "Strong SQL and Power BI; knowledge of React.js, Node and C++. French speaker. Javascript"
         self.assertEqual(skills_found(text, ["sql", "power bi", "react", "node", "c++", "french", "java", "git"]),
                          ["sql", "power bi", "react", "node", "c++", "french"])
+
+    def test_weights(self):
+        """"python:3" is worth 3 points, a skill without a weight 1; the weight is not part of the word searched."""
+        self.assertEqual(skill_weight("python:3"), ("python", 3))
+        self.assertEqual(skill_weight(" power bi : 2 "), ("power bi", 2))
+        self.assertEqual(skill_weight("excel"), ("excel", 1))
+        skills = ["python:3", "sql:2", "excel"]
+        found = skills_found("SQL, Excel and Python", skills)
+        self.assertEqual(found, ["python", "sql", "excel"])
+        self.assertEqual(score(found, skills), 6)
+        self.assertEqual(score(["python", "tableau"], skills), 3)  # tableau left the list: it counts no more
 
 
 if __name__ == "__main__":

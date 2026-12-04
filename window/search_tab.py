@@ -146,7 +146,7 @@ class SearchTab:
             self.undo_steps.clear()  # they were about the file just replaced
             self.load_offers()
             self._show_backups()
-            self.status.configure(text=_("Copie remise en place."))
+            self.toast(_("Copie remise en place."))
 
         def failed(error: Exception) -> None:
             messagebox.showerror(TITLE, _("jobs.xlsx est ouvert dans Excel : ferme-le, puis recommence.") if isinstance(

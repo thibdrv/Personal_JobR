@@ -23,6 +23,7 @@ BROWSE_SOURCES = {
     "careerfinders": cyprus_sites.careerfinders,
     "emeraldzebra": cyprus_sites.emeraldzebra,
     "relocate": international.relocate,
+    "eurotechjobs": international.eurotechjobs,
 }
 
 # The careers pages of the companies in the settings: read once per company.

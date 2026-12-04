@@ -27,6 +27,7 @@ SITE_NAMES = {
     "workable": "Workable (toutes les entreprises qui recrutent à Chypre avec Workable)",
     "djinni": "Djinni (tech : Chypre et télétravail ouvert à l'Europe)",
     "relocate": "Relocate.me (postes avec aide à la relocalisation à Chypre)",
+    "eurotechjobs": "EuroTechJobs (tech en Europe : ses offres à Chypre)",
     "careerfinders": "CareerFinders.com.cy (par catégories, à choisir ci-dessous)",
     "emeraldzebra": "EmeraldZebra.cy (fintech, tech, finance, iGaming : toutes ses offres)",
     "companies": "Pages carrières des entreprises suivies (onglet « Entreprises »)",
@@ -119,7 +120,7 @@ DEFAULTS = {
     "excluded_companies": [],
     "required_words": [],   # the offer's text must contain at least one of these (empty = no condition)
     "forbidden_words": [],  # the offer is dropped when its text contains one of these
-    # Each skill found in the offer adds 1 to its Score
+    # Each skill found in the offer adds 1 to its Score, or its weight written after a colon: "python:3"
     "skills": ["sql", "python", "excel", "power bi", "tableau", "looker", "google analytics", "javascript",
                "typescript", "react", "node", "html", "css", "php", "wordpress", "git", "crm", "salesforce",
                "hubspot", "french", "english"],

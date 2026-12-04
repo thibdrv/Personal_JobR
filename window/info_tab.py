@@ -43,26 +43,37 @@ def info_sections() -> list[tuple[str, list[str]]]:
               "la couleur du statut. Ctrl+Z annule le dernier changement."),
             _("« Ouvrir dans Excel » ouvre jobs.xlsx : les mêmes offres, plus une feuille Résumé. Ferme Excel avant de "
               "changer un statut dans l'application."),
+            _("Raccourcis : Ctrl+F va dans la case « Rechercher » (Échap la vide). Dans le tableau, les touches 1 à 5 "
+              "donnent un statut aux offres sélectionnées (1 À voir, 2 Postulé, 3 Entretien, 4 Refusé, 5 Pas "
+              "intéressé), 0 l'efface et Suppr les met en « Pas intéressé »."),
+            _("Le menu « Vues » garde tes combinaisons de filtres (par exemple « Data à Limassol ») pour les retrouver "
+              "en un clic. L'application se souvient aussi, d'une fois sur l'autre, de tes filtres, de ton tri, de "
+              "l'onglet ouvert et de la taille de la fenêtre."),
         ]),
         (_("Le Score, c'est quoi ?"), [
             _("Le Score dit combien de tes compétences l'offre mentionne. Ta liste de compétences est dans l'onglet "
               "« Autres filtres », champ « Compétences (Score) »."),
-            _("L'application lit le titre et la description de l'offre. Chaque compétence trouvée ajoute 1 point, une "
-              "seule fois même si le mot revient souvent. Le mot doit être entier : « java » ne compte pas dans "
-              "« javascript ». Les majuscules ne changent rien."),
+            _("L'application lit le titre et la description de l'offre. Chaque compétence trouvée ajoute ses points "
+              "(1, ou le poids que tu lui donnes), une seule fois même si le mot revient souvent. Le mot doit être "
+              "entier : « java » ne compte pas dans « javascript ». Les majuscules ne changent rien."),
             _("Exemple : avec la liste « python, sql, excel, french », une offre qui demande « SQL, Excel et Python » "
               "a un Score de 3."),
+            _("Pour qu'une compétence compte plus, écris son poids après deux-points : avec « python:3, sql:2, excel », "
+              "Python vaut 3 points, SQL 2 et Excel 1. La même offre a alors un Score de 6. Les anciennes offres "
+              "prennent tes nouveaux poids à la recherche suivante."),
             _("Clique sur le titre de la colonne Score pour voir d'abord les offres qui te correspondent le mieux. "
               "Quand tu cliques sur une offre, les compétences trouvées s'affichent sous le tableau."),
-            _("Bon à savoir : chaque compétence vaut 1 point, quelle qu'elle soit. Un mot présent dans presque toutes "
-              "les offres (« english » à Chypre) ne départage rien : tu peux le retirer de ta liste. Une offre dont la "
-              "page n'a pas pu être lue n'est notée que sur son titre."),
+            _("Bon à savoir : un mot présent dans presque toutes les offres (« english » à Chypre) ne départage rien : "
+              "tu peux le retirer de ta liste. Une offre dont la page n'a pas pu être lue n'est notée que sur son "
+              "titre."),
         ]),
         (_("Statistiques"), [
             _("L'onglet Statistiques résume tes offres et tes candidatures en quatre sous-onglets : vue d'ensemble, "
               "offres, candidatures et salaires. Passe la souris sur une barre pour voir sa valeur."),
             _("La couleur d'une barre suit sa valeur, comparée à la plus haute barre du graphique : anthracite et "
               "rouge pour les plus faibles, orange au milieu, vert puis vert clair pour les plus élevées."),
+            _("Le bouton « Exporter en PDF » enregistre un rapport de ces statistiques, pour la période choisie, dans "
+              "le dossier results, et l'ouvre."),
         ]),
         (_("Recherche automatique et sauvegardes"), [
             _("Dans l'onglet Recherche, programme une recherche tous les X jours ou certains jours de la semaine, à "

@@ -1,17 +1,26 @@
 """The Results tab: the table of offers, its filters, an offer's details, notes and status."""
+import re
 import sys
 import threading
 import time
 import tkinter as tk
 import webbrowser
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 import desktop
 import settings as app_settings
-from i18n import _, value
+from i18n import _, to_french, value
+from window import memory
 from window.common import (ALL, CATEGORY_DOTS, EXCEL_FILE, EXPIRED, KEY, MENU_KEY, NO_STATUS, NOT_STATED,
                            STATUS_COLORS, STATUSES, TABLE_COLUMNS, TITLE, TRANSLATED_COLUMNS, marker)
+from window.offer_text import format_description, heading_lines, salary_comparison
 from window.stats_view import StatsView
+
+# The badges of the offer sheet: background and text, light and dark (the status badges take the status colour)
+BADGES = {"light": {"plain": ("#ecebe6", "#2b2b2b"), "new": ("#fff1a8", "#4d3f00"), "republished": ("#ece0fa", "#4f2580"),
+                    "expired": ("#e4e4e4", "#5f5f5f")},
+          "dark": {"plain": ("#34342f", "#e8e7e2"), "new": ("#5a4a00", "#fff4c2"), "republished": ("#40305a", "#eadcff"),
+                   "expired": ("#3a3a3a", "#bdbdbd")}}
 
 UNDO_STEPS = 20  # changes of status or note that Ctrl+Z (Cmd+Z on a Mac) can take back
 
@@ -38,6 +47,7 @@ class ResultsTab:
         self.markers: dict[tuple, tk.PhotoImage] = {}  # dot and badge pictures, made once each
         self.lower_descriptions: dict[str, str] = {}
         self.category_colors: dict[str, str] = {}
+        self.quiet_filters = False  # set while several filters change at once (a view): one redraw at the end
         ttk.Label(tools, text=_("Catégorie")).pack(side="left")
         self.category_box = ttk.Combobox(tools, textvariable=self.filter_category, state="readonly", width=15)
         self.category_box.pack(side="left", padx=(4, 10))
@@ -46,7 +56,11 @@ class ResultsTab:
                      values=[_(ALL), _(NO_STATUS)] + [value(status) for status in STATUSES]).pack(
             side="left", padx=(4, 10))
         ttk.Label(tools, text=_("Rechercher")).pack(side="left")
-        ttk.Entry(tools, textvariable=self.filter_text, width=18).pack(side="left", padx=(4, 6))
+        self.search_entry = ttk.Entry(tools, textvariable=self.filter_text, width=18)
+        self.search_entry.pack(side="left", padx=(4, 6))
+        self.search_entry.bind("<Escape>", lambda e: self.filter_text.set(""))
+        for letter in ("f", "F"):  # Ctrl+F (Cmd+F on a Mac): to the search box
+            self.root.bind(f"<{KEY}-{letter}>", lambda e: self._go_to_search())
         ttk.Checkbutton(tools, text=_("aussi dans les descriptions"), variable=self.search_descriptions,
                         command=self._show_offers).pack(side="left")
         more = ttk.Frame(tab)
@@ -63,14 +77,19 @@ class ResultsTab:
         ttk.Checkbutton(more, text=_("Masquer les expirées"), variable=self.hide_expired,
                         command=self._show_offers).pack(side="left", padx=(8, 0))
         ttk.Button(more, text=_("Tout afficher"), command=self._clear_filters).pack(side="right")
+        views_button = ttk.Menubutton(more, text=_("Vues"))
+        views_button.configure(menu=self._views_menu(views_button))
+        views_button.pack(side="right", padx=(0, 8))
         for variable in (self.filter_category, self.filter_status, self.filter_text,
                          *(variable for variable, _box in self.column_filters.values())):
-            variable.trace_add("write", lambda *args: self._show_offers())
+            variable.trace_add("write", lambda *args: None if self.quiet_filters else self._show_offers())
 
+        self.chips = ttk.Frame(tab)  # the filters on, one label each: a click takes one away
         actions = ttk.Frame(tab)
         actions.pack(side="bottom", fill="x", pady=(6, 0))
         panes = ttk.PanedWindow(tab, orient="vertical")
         panes.pack(fill="both", expand=True)
+        self.results_panes = panes
         table_box = ttk.Frame(panes)
         details_box = ttk.Frame(panes, padding=(0, 6, 0, 0))
         panes.add(table_box, weight=3)
@@ -93,9 +112,30 @@ class ResultsTab:
         self.table.bind("<Return>", lambda e: self.open_offers())
         self.table.bind("<<TreeviewSelect>>", lambda e: self._show_details())
         self.table.bind("<Button-3>", self._offer_menu)  # right-click
+        # Keys on the table: 1 to 5 give a status to the offers selected, 0 takes it away, Delete: not interested
+        for number, status in enumerate(STATUSES, start=1):
+            for key in (f"<Key-{number}>", f"<KP_{number}>"):
+                self.table.bind(key, lambda e, s=status: self.set_status(s))
+        for key in ("<Key-0>", "<KP_0>"):
+            self.table.bind(key, lambda e: self.set_status(""))
+        self.table.bind("<Delete>", lambda e: self.set_status("Pas intéressé"))
 
-        self.details = ttk.Label(details_box, text="", style="Hint.TLabel", wraplength=1000)
-        self.details.pack(fill="x")
+        sheet = ttk.Frame(details_box)  # the offer sheet: title, company and city, badges, salary, dates
+        sheet.pack(fill="x")
+        heading = ttk.Frame(sheet)
+        heading.pack(fill="x")
+        self.sheet_title = ttk.Label(heading, font="RJSection", cursor="hand2")
+        self.sheet_title.pack(side="left", fill="x", expand=True)
+        self.sheet_title.bind("<Button-1>", lambda e: self.open_offers() if len(self._selected()) == 1 else None)
+        ttk.Button(heading, text=_("Copier le lien"), command=self.copy_links).pack(side="right")
+        self.sheet_place = ttk.Label(sheet, style="Hint.TLabel")
+        self.sheet_place.pack(anchor="w")
+        self.sheet_badges = tk.Frame(sheet)
+        self.sheet_badges.pack(fill="x", pady=(4, 2))
+        self.sheet_salary = ttk.Label(sheet)
+        self.sheet_salary.pack(anchor="w")
+        self.sheet_dates = ttk.Label(sheet, style="Hint.TLabel", wraplength=1000)
+        self.sheet_dates.pack(anchor="w", fill="x")
         notes = ttk.Frame(details_box)
         notes.pack(fill="x", pady=(4, 4))
         self.notes = tk.StringVar()
@@ -229,9 +269,11 @@ class ResultsTab:
             "Statut") in STATUSES else []  # one background per row: new offers first, then the status
         if offer.get("En ligne") == EXPIRED:
             tags.append("expired")
-        return {"tags": tags, "image": self._marker(offer),
-                "values": [value(offer.get(column, "")) if column in TRANSLATED_COLUMNS else offer.get(column, "")
-                           for column in TABLE_COLUMNS]}
+        shown = [value(offer.get(column, "")) if column in TRANSLATED_COLUMNS else offer.get(column, "")
+                 for column in TABLE_COLUMNS]
+        if offer.get("Republiée"):  # published again after it was gone
+            shown[list(TABLE_COLUMNS).index("Titre")] = "↻ " + str(shown[list(TABLE_COLUMNS).index("Titre")])
+        return {"tags": tags, "image": self._marker(offer), "values": shown}
 
     def _update_rows(self, indexes: list[int]) -> None:
         """After a status or note change: only these rows are drawn again, the 300 others stay.
@@ -257,6 +299,34 @@ class ResultsTab:
         self.count_label.configure(text=_("{shown} / {total} offres").format(shown=len(visible), total=len(self.offers))
                                    + (" · " + _("{count} nouvelles").format(count=new) if new else ""))
         self._show_details()
+        self._show_chips()
+
+    def _show_chips(self) -> None:
+        """One label per filter on ("Site : Djinni  ✕"): a click on it takes that filter away."""
+        for child in self.chips.winfo_children():
+            child.destroy()
+        chips = []
+        if self.filter_category.get() != _(ALL):
+            chips.append((f"{_('Catégorie')} : {self.filter_category.get()}", lambda: self.filter_category.set(_(ALL))))
+        if self.filter_status.get() != _(ALL):
+            chips.append((f"{_('Statut')} : {self.filter_status.get()}", lambda: self.filter_status.set(_(ALL))))
+        if self.filter_text.get().strip():
+            chips.append((f"« {self.filter_text.get().strip()} »", lambda: self.filter_text.set("")))
+        for column, label in (("Site", "Site"), ("Mode de travail", "Mode"), ("Contrat", "Contrat")):
+            variable = self.column_filters[column][0]
+            if variable.get() != _(ALL):
+                chips.append((f"{_(label)} : {variable.get()}", lambda v=variable: v.set(_(ALL))))
+        if self.only_new.get():
+            chips.append((_("Nouvelles seulement"), lambda: (self.only_new.set(False), self._show_offers())))
+        if not self.hide_expired.get():
+            chips.append((_("Expirées affichées"), lambda: (self.hide_expired.set(True), self._show_offers())))
+        if not chips:
+            self.chips.pack_forget()
+            return
+        for text, clear in chips:  # cleared once the click is over: the label goes away with the redraw
+            ttk.Button(self.chips, text=f"{text}  ✕", style="Chip.TButton",
+                       command=lambda c=clear: self.root.after_idle(c)).pack(side="left", padx=(0, 6))
+        self.chips.pack(fill="x", pady=(0, 6), before=self.results_panes)
 
     def _clear_filters(self) -> None:
         for variable in (self.filter_category, self.filter_status,
@@ -265,6 +335,98 @@ class ResultsTab:
         self.filter_text.set("")
         self.only_new.set(False)
         self._show_offers()
+
+    def show_in_results(self, column: str, shown: str) -> None:
+        """A click in Statistics: the Results tab with only those offers. column is Catégorie, Statut, Site,
+        Mode de travail or Contrat (their filter), or "" to search for the words (a city, a company)."""
+        self._clear_filters()
+        if shown == value("non précisé"):
+            shown = _(NOT_STATED)
+        if column == "Catégorie":
+            self.filter_category.set(shown)
+        elif column == "Statut":
+            self.filter_status.set(shown)
+        elif column in self.column_filters:
+            self.column_filters[column][0].set(shown)
+        else:
+            self.filter_text.set(shown)
+        self.notebook.select(self.results_tab)
+
+    def _go_to_search(self) -> str:
+        self.notebook.select(self.results_tab)
+        self.search_entry.focus_set()
+        self.search_entry.select_range(0, "end")
+        return "break"
+
+    # ---- filters kept and views (window/memory.py) ----
+
+    def filters_state(self) -> dict:
+        """The filters of the table by their French names, so they still apply in another language."""
+        def french(shown: str) -> str:
+            marks = {_(ALL): "*all", _(NO_STATUS): "*none", _(NOT_STATED): "*unstated"}
+            return marks.get(shown) or to_french(shown)
+        return {"category": french(self.filter_category.get()), "status": french(self.filter_status.get()),
+                "text": self.filter_text.get(), "descriptions": self.search_descriptions.get(),
+                "only_new": self.only_new.get(), "hide_expired": self.hide_expired.get(),
+                "columns": {column: french(variable.get()) for column, (variable, _box) in self.column_filters.items()}}
+
+    def apply_filters_state(self, state: dict, sort=None) -> None:
+        """Puts back filters (and a sort) saved by filters_state, then shows the table once."""
+        def shown(french: str) -> str:
+            marks = {"*all": _(ALL), "*none": _(NO_STATUS), "*unstated": _(NOT_STATED)}
+            return marks.get(french) or value(french)
+        self.quiet_filters = True
+        try:
+            self.filter_category.set(shown(state.get("category", "*all")))
+            self.filter_status.set(shown(state.get("status", "*all")))
+            self.filter_text.set(state.get("text", ""))
+            self.search_descriptions.set(bool(state.get("descriptions", True)))
+            self.only_new.set(bool(state.get("only_new", False)))
+            self.hide_expired.set(bool(state.get("hide_expired", True)))
+            for column, (variable, _box) in self.column_filters.items():
+                variable.set(shown(state.get("columns", {}).get(column, "*all")))
+            if sort and len(sort) == 2:
+                self.sort = (str(sort[0]), bool(sort[1]))
+        finally:
+            self.quiet_filters = False
+        self._show_offers()
+
+    def _views_menu(self, parent) -> tk.Menu:
+        """The Views menu, filled again each time it opens: the views saved, then save or delete one."""
+        menu = tk.Menu(parent, tearoff=False)
+
+        def fill() -> None:
+            menu.delete(0, "end")
+            saved = memory.views()
+            for view in saved:
+                menu.add_command(label=view["name"], command=lambda v=view: self._apply_view(v))
+            if not saved:
+                menu.add_command(label=_("Pas encore de vue enregistrée"), state="disabled")
+            menu.add_separator()
+            menu.add_command(label=_("Enregistrer les filtres actuels comme vue…"), command=self._save_view)
+            if saved:
+                delete = tk.Menu(menu, tearoff=False)
+                for view in saved:
+                    delete.add_command(label=view["name"], command=lambda n=view["name"]: self._delete_view(n))
+                menu.add_cascade(label=_("Supprimer une vue"), menu=delete)
+        menu.configure(postcommand=fill)
+        return menu
+
+    def _apply_view(self, view: dict) -> None:
+        self.apply_filters_state(view.get("filters", {}), view.get("sort"))
+        self.toast(_("Vue « {name} » appliquée.").format(name=view["name"]))
+
+    def _save_view(self) -> None:
+        name = simpledialog.askstring(TITLE, _("Nom de la vue (par exemple « Data à Limassol ») :"),
+                                      parent=self.root)
+        if name and name.strip():
+            memory.save_view(name.strip(), self.filters_state(), list(self.sort))
+            self.toast(_("Vue « {name} » enregistrée : elle est dans le menu Vues.").format(name=name.strip()))
+
+    def _delete_view(self, name: str) -> None:
+        if messagebox.askyesno(TITLE, _("Supprimer la vue « {name} » ?").format(name=name)):
+            memory.delete_view(name)
+            self.toast(_("Vue « {name} » supprimée.").format(name=name))
 
     def _sort_by(self, column: str) -> None:
         current, descending = self.sort
@@ -275,40 +437,88 @@ class ResultsTab:
         return [self.offers[int(iid)] for iid in self.table.selection()]
 
     def _show_details(self) -> None:
+        """The offer sheet: title (a click opens the offer), company and city, badges, salary compared with its
+        category, dates; then the description in paragraphs, the skills found and the words searched lit."""
         selected = self._selected()
-        description = ""
+        description, skills = "", []
+        for child in self.sheet_badges.winfo_children():
+            child.destroy()
+        self.sheet_badges.configure(background=getattr(self, "background", "#fafafa"))  # before the theme too
         if len(selected) == 1:
             offer = selected[0]
+            self.sheet_title.configure(text=offer.get("Titre", ""))
+            self.sheet_place.configure(text="   ·   ".join(
+                part for part in (offer.get("Entreprise"), offer.get("Ville"), offer.get("Site")) if part))
+            self._badges(offer)
+            self.sheet_salary.configure(text=salary_comparison(offer, self.offers))
             online = {"oui": _("oui"), EXPIRED: _("non, expirée")}.get(offer.get("En ligne", ""), _("pas encore vérifié"))
-            self.details.configure(text="   ·   ".join([
+            self.sheet_dates.configure(text="   ·   ".join([
                 _("Compétences trouvées : {skills}").format(skills=offer.get("Compétences") or _("aucune de ta liste")),
                 _("Publiée : {date}").format(date=offer.get("Publiée") or _("non précisé")),
                 _("Trouvée le {date}").format(date=offer.get("Trouvée le", "")),
                 _("En ligne : {state}").format(state=online)
                 + (" " + _("(vérifiée le {date})").format(date=offer["Vérifiée le"]) if offer.get("Vérifiée le") else ""),
                 *([_("Statut modifié le {date}").format(date=offer["Statut modifié le"])]
-                  if offer.get("Statut modifié le") else []),
-                offer.get("Lien", "")]))
+                  if offer.get("Statut modifié le") else [])]))
             self.notes.set(offer.get("Notes", ""))
             description = offer.get("Description") or self.descriptions.get(offer.get("Lien", ""), "")
-            if not description:
+            if description:
+                description = format_description(description)
+                skills = [name.strip() for name in offer.get("Compétences", "").split(",") if name.strip()]
+            else:
                 description = _("Pas de description enregistrée pour cette offre : clique sur « Charger la description ».")
         else:
             self.notes.set("")
-            self.details.configure(text=_("{count} offres sélectionnées").format(count=len(selected)) if selected else
-                                   _("Double-clique sur une offre pour l'ouvrir. Clique sur un titre de colonne pour trier."))
+            self.sheet_title.configure(text=_("{count} offres sélectionnées").format(count=len(selected)) if selected
+                                       else _("Double-clique sur une offre pour l'ouvrir. Clique sur un titre de colonne "
+                                              "pour trier."))
+            for label in (self.sheet_place, self.sheet_salary, self.sheet_dates):
+                label.configure(text="")
         self.description.configure(state="normal")
         self.description.delete("1.0", "end")
         self.description.insert("1.0", description)
+        for line in heading_lines(description):  # the parts of the description in bold
+            self.description.tag_add("heading", f"{line}.0", f"{line}.end")
+        for skill in skills:  # the skills of your list it asks for
+            start = "1.0"
+            while True:
+                start = self.description.search(rf"\m{re.escape(skill)}\M", start, stopindex="end", nocase=True,
+                                                regexp=True)
+                if not start:
+                    break
+                end = f"{start}+{len(skill)}c"
+                self.description.tag_add("skill", start, end)
+                start = end
         self._highlight_search()
         self.description.configure(state="disabled")
 
+    def _badges(self, offer: dict) -> None:
+        """The small coloured labels of the sheet: Score, status, new or republished, category, work mode..."""
+        colors = BADGES.get(self.theme, BADGES["light"])
+        badges = [(f"Score {offer.get('Score') or 0}", "plain")]
+        if offer.get("Statut") in STATUS_COLORS:
+            badges.append((value(offer["Statut"]), offer["Statut"]))
+        if offer.get("_new"):
+            badges.append((_("Nouvelle"), "new"))
+        if offer.get("Republiée"):
+            badges.append((_("Republiée (déjà vue le {date})").format(date=offer["Republiée"]), "republished"))
+        if offer.get("En ligne") == EXPIRED:
+            badges.append((_("Expirée"), "expired"))
+        unstated = {"", "non précisé", "page non lue"}
+        for column in ("Catégorie", "Mode de travail", "Contrat", "Expérience"):
+            if offer.get(column, "") not in unstated:
+                badges.append((value(offer[column]), "plain"))
+        for text, kind in badges:
+            background, ink = ((STATUS_COLORS[kind], "#ffffff") if kind in STATUS_COLORS else colors[kind])
+            tk.Label(self.sheet_badges, text=text, background=background, foreground=ink, font="RJText",
+                     padx=8, pady=1).pack(side="left", padx=(0, 6))
+
     def _status_menu(self, parent) -> tk.Menu:
         menu = tk.Menu(parent, tearoff=False)
-        for status in STATUSES:
-            menu.add_command(label=value(status), command=lambda s=status: self.set_status(s))
+        for number, status in enumerate(STATUSES, start=1):  # the key that does the same, on the table
+            menu.add_command(label=value(status), accelerator=str(number), command=lambda s=status: self.set_status(s))
         menu.add_separator()
-        menu.add_command(label=_("Effacer le statut"), command=lambda: self.set_status(""))
+        menu.add_command(label=_("Effacer le statut"), accelerator="0", command=lambda: self.set_status(""))
         return menu
 
     def _offer_menu(self, event) -> None:
@@ -332,7 +542,7 @@ class ResultsTab:
         if links:
             self.root.clipboard_clear()
             self.root.clipboard_append("\n".join(links))
-            self.status.configure(text=_("{count} lien(s) copié(s).").format(count=len(links)))
+            self.toast(_("{count} lien(s) copié(s).").format(count=len(links)))
 
     def _highlight_search(self) -> None:
         """Marks the searched words in the description shown."""
@@ -424,7 +634,7 @@ class ResultsTab:
     def undo(self) -> None:
         """Puts back the status or note the last change replaced, in the file and in the table."""
         if not self.undo_steps:
-            self.status.configure(text=_("Rien à annuler."))
+            self.toast(_("Rien à annuler."))
             return
         if not self._can_write():
             return
@@ -449,16 +659,19 @@ class ResultsTab:
                     offer["Statut modifié le"] = old_date
         self._update_rows([index for index, offer in enumerate(self.offers) if offer.get("Lien") in before])
         what = _("statut") if header == "Statut" else _("note")
-        self.status.configure(text=_("Annulé : {what} de {count} offre(s).").format(what=what, count=len(before)))
+        self.toast(_("Annulé : {what} de {count} offre(s).").format(what=what, count=len(before)))
 
     def set_status(self, status: str) -> None:
         if self._write_field("Statut", status):
-            self._update_rows([int(iid) for iid in self.table.selection()])
+            rows = [int(iid) for iid in self.table.selection()]
+            self._update_rows(rows)
+            self.toast(_("Statut « {status} » : {count} offre(s).").format(status=value(status), count=len(rows))
+                       if status else _("Statut effacé : {count} offre(s).").format(count=len(rows)))
 
     def save_notes(self) -> None:
         if self._write_field("Notes", self.notes.get().strip()):
             self._update_rows([int(iid) for iid in self.table.selection()])
-            self.status.configure(text=_("Note enregistrée."))
+            self.toast(_("Note enregistrée."))
 
     def load_description(self) -> None:
         """Reads the description of the selected offer from its page, and keeps it for next time."""
@@ -511,7 +724,7 @@ class ResultsTab:
         only when the offers or the look changed since (going back and forth between tabs redraws nothing)."""
         if self.built and not self.rebuilding and self.notebook.select() == str(self.stats_tab):
             if self.stats is None:
-                self.stats = StatsView(self.stats_tab)
+                self.stats = StatsView(self.stats_tab, pick=self.show_in_results)
                 self.stats_drawn = None
             drawn = (self.offers_version, self.theme, self.background)
             if drawn != self.stats_drawn:

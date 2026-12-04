@@ -17,13 +17,13 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 import desktop
 import results_file
 import settings as app_settings
-from experience import (JUNIOR_WORDS, contract_type, requires_language, salary_range, salary_text, skills_found,
+from experience import (JUNIOR_WORDS, contract_type, requires_language, salary_range, salary_text, score, skills_found,
                         work_mode, years_required)
 from i18n import _, set_language
 from settings import APP_DIR, write_safely
@@ -32,6 +32,8 @@ from sources.common import Job, Settings, canonical_url, check_online, has_word,
 
 CACHE = APP_DIR / ".cache"
 CHECKED_FILE = CACHE / "checked_links.txt"  # every offer already looked at, kept or not
+SEEN_FILE = CACHE / "offers_seen.json"  # title @ company -> day first seen, to tell an offer that comes back
+SEEN_DAYS = 400  # how long an offer is remembered there
 HISTORY_FILE = CACHE / "history.json"  # how long each site took and how many offers it gave, for estimates
 LOG_FILE = CACHE / "last_run.log"  # what a search started without a window (daily task) printed
 FOLLOWED = "Entreprises suivies"  # category of a followed company's offer that fits no job type
@@ -92,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
     old_rows, expired = _drop_expired(results_file.read_rows(), int(config["keep_found_days"]))
     seen = _checked_links() | {canonical_url(row["Lien"]) for row in old_rows if row.get("Lien")}
     seen |= _job_agent_links(config["job_agent_folder"])
-    seen_offers = {_offer_key(row.get("Titre", ""), row.get("Entreprise", "")) for row in old_rows} - {""}
+    # the same offer still online: a duplicate; seen before but expired or gone from the file: republished
+    seen_offers, first_seen = seen_before(old_rows, _load_seen())
     history = _load_history()
     candidates: list[Job] = []
     failed: list[str] = []
@@ -137,6 +140,8 @@ def main(argv: list[str] | None = None) -> int:
                     if key and key in seen_offers:  # the same offer, already found on another site
                         duplicates += 1
                         continue
+                    if key and key in first_seen:  # back after it expired or left the file
+                        job.republished = first_seen[key]
                     seen_offers.add(key)
                     candidates.append(job)
                     kept += 1
@@ -187,6 +192,10 @@ def main(argv: list[str] | None = None) -> int:
     known = results_file.descriptions()  # offers found before the Description column existed
     for row in old_rows:
         row["Description"] = row.get("Description") or known.get(row.get("Lien", ""), "")
+        # the Score with the weights of today's settings, from the skills found when the offer was read
+        row["Score"] = str(score([name for name in row.get("Compétences", "").split(",")], config["skills"]))
+        if not results_file.looks_like_company(row.get("Entreprise", "")):
+            row["Entreprise"] = ""  # "$$" or "to $500": not a company
 
     try:
         results_file.write([_row(job) for job in kept_jobs], old_rows, list(categories))
@@ -197,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     CACHE.mkdir(exist_ok=True)
     with CHECKED_FILE.open("a", encoding="utf-8") as f:
         f.writelines(f"{url}\n" for url in checked)
+    _save_seen(first_seen, kept_jobs)
     if online_checks is not None:
         results_file.save_online_checks(online_checks)
     results_file.save_descriptions({job.url: job.description for job in kept_jobs},
@@ -224,7 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     history["runs"] = (history["runs"] + [{
         "date": datetime.now().isoformat(timespec="minutes"), "seconds": round(total_seconds),
         "search_seconds": round(stage1_seconds), "read_seconds": round(read_seconds),
-        "offers_read": len(candidates), "kept": len(kept_jobs)}])[-20:]
+        "offers_read": len(candidates), "kept": len(kept_jobs)}])[-500:]  # years of searches (searches per week)
     _save_history(history)
     _event("done", round(total_seconds), len(kept_jobs))
     if config["notify"]:
@@ -454,6 +464,7 @@ def _rejection(session, job: Job, filters: Filters) -> str:
     job.work_mode = job.work_mode or work_mode(job.location, job.description)
     job.salary = job.salary or salary_range(job.description)
     job.skills = skills_found(text, filters.skills)
+    job.score = score(job.skills, filters.skills)
     if any(requires_language(job.title, job.description, language) for language in filters.languages):
         return "langue"
     if any(_has_whole_word(text, word) for word in filters.forbidden_words):
@@ -479,12 +490,13 @@ def _rejection(session, job: Job, filters: Filters) -> str:
 
 def _row(job: Job) -> dict:
     """The offer as a line of jobs.xlsx."""
-    return {"Trouvée le": date.today().isoformat(), "Catégorie": job.category, "Score": len(job.skills),
+    return {"Trouvée le": date.today().isoformat(), "Catégorie": job.category, "Score": job.score,
             "Titre": job.title, "Entreprise": job.company, "Ville": job.location, "Publiée": job.posted,
             "Expérience": job.experience, "Contrat": job.contract, "Mode de travail": job.work_mode,
             "Salaire": salary_text(job.salary), "Compétences": ", ".join(job.skills), "Site": job.source,
             "Trouvée par": job.search, "Lien": job.url, "Statut": "", "Statut modifié le": "", "Notes": "",
-            "En ligne": results_file.ONLINE, "Vérifiée le": date.today().isoformat(), "Description": job.description}
+            "En ligne": results_file.ONLINE, "Vérifiée le": date.today().isoformat(), "Republiée": job.republished,
+            "Description": job.description}
 
 
 # ---- what is already known ----
@@ -502,6 +514,49 @@ def _drop_expired(rows: list[dict], keep_days: int) -> tuple[list[dict], int]:
         if age <= keep_days or row.get("Statut", "").strip():
             kept.append(row)
     return kept, len(rows) - len(kept)
+
+
+def seen_before(old_rows: list[dict], remembered: dict[str, str]) -> tuple[set[str], dict[str, str]]:
+    """The offers (title @ company) of the file still online, and the day each offer ever seen was first seen.
+
+    A new link for an offer still online is a duplicate (the same offer on another site); for one seen before,
+    expired or gone from the file since, it is the offer published again.
+    """
+    online: set[str] = set()
+    first = dict(remembered)
+    for row in old_rows:
+        key = _offer_key(row.get("Titre", ""), row.get("Entreprise", ""))
+        if not key:
+            continue
+        day = (row.get("Republiée") or row.get("Trouvée le", ""))[:10]
+        if day and (key not in first or day < first[key]):
+            first[key] = day
+        if row.get("En ligne") != results_file.EXPIRED:
+            online.add(key)
+    return online, first
+
+
+def _load_seen() -> dict[str, str]:
+    try:
+        data = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
+        return {str(key): str(day) for key, day in data.items()} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_seen(first_seen: dict[str, str], kept_jobs: list[Job]) -> None:
+    """Remembers the offers seen (those of the file and the new ones), the last SEEN_DAYS days."""
+    today = date.today().isoformat()
+    for job in kept_jobs:
+        key = _offer_key(job.title, job.company)
+        if key:
+            first_seen.setdefault(key, job.republished or today)
+    oldest = (date.today() - timedelta(days=SEEN_DAYS)).isoformat()
+    try:
+        write_safely(SEEN_FILE, json.dumps({key: day for key, day in first_seen.items() if day >= oldest},
+                                           ensure_ascii=False))
+    except OSError:
+        pass  # only an offer coming back is not told
 
 
 def _checked_links() -> set[str]:
