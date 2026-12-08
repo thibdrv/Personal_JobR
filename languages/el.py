@@ -289,6 +289,7 @@ TEXTS: dict[str, str] = {
     '{count} offre(s) en double (même poste, même entreprise sur un autre site) ignorée(s)': '{count} διπλή(ές) αγγελία(ες) (ίδια θέση, ίδια εταιρεία σε άλλο ιστότοπο) παραλείφθηκαν',
     '{count} offre(s) trouvée(s) il y a plus de {days} jours retirée(s) du fichier': '{count} αγγελία(ες) που βρέθηκαν πριν από περισσότερες από {days} ημέρες αφαιρέθηκαν από το αρχείο',
     '{count} offre(s) à Chypre': '{count} αγγελία(ες) στην Κύπρο',
+    '1 offre': '1 αγγελία',
     '{count} offres': '{count} αγγελίες',
     '{count} offres sélectionnées': '{count} επιλεγμένες αγγελίες',
     '{count} plus en ligne': '{count} όχι πλέον online',

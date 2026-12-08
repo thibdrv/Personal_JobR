@@ -289,6 +289,7 @@ TEXTS: dict[str, str] = {
     '{count} offre(s) en double (même poste, même entreprise sur un autre site) ignorée(s)': '{count} duplicate offer(s) (same job, same company on another site) skipped',
     '{count} offre(s) trouvée(s) il y a plus de {days} jours retirée(s) du fichier': '{count} offer(s) found more than {days} days ago removed from the file',
     '{count} offre(s) à Chypre': '{count} offer(s) in Cyprus',
+    '1 offre': '1 offer',
     '{count} offres': '{count} offers',
     '{count} offres sélectionnées': '{count} offers selected',
     '{count} plus en ligne': '{count} no longer online',

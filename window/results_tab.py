@@ -37,6 +37,13 @@ def app_module_started() -> float:
     return getattr(main, "STARTED", time.monotonic())
 
 
+def offer_count(shown: int, total: int) -> str:
+    """The count above "Tout afficher": "12 / 340 offres" when filters hide some, else "340 offres"."""
+    if shown != total:
+        return _("{shown} / {total} offres").format(shown=shown, total=total)
+    return _("1 offre") if total == 1 else _("{count} offres").format(count=total)
+
+
 class ResultsTab:
     """The Results tab of the app window. Part of App (app.py), so it shares its attributes."""
 
@@ -69,6 +76,8 @@ class ResultsTab:
             self.root.bind(f"<{KEY}-{letter}>", lambda e: self._go_to_search())
         ttk.Checkbutton(tools, text=_("aussi dans les descriptions"), variable=self.search_descriptions,
                         command=self._show_offers).pack(side="left")
+        self.top_count = ttk.Label(tools, text="", font="RJSection")  # the offers the filters let through
+        self.top_count.pack(side="right")
         more = ttk.Frame(tab)
         more.pack(fill="x", pady=(0, 8))
         self.column_filters = {}  # column -> (variable, combobox): Zone, Site, Mode de travail, Contrat
@@ -308,6 +317,7 @@ class ResultsTab:
         new = sum(1 for offer in self.offers if offer.get("_new"))
         self.count_label.configure(text=_("{shown} / {total} offres").format(shown=len(visible), total=len(self.offers))
                                    + (" · " + _("{count} nouvelles").format(count=new) if new else ""))
+        self.top_count.configure(text=offer_count(len(visible), len(self.offers)))
         self._show_details()
         self._show_chips()
 
