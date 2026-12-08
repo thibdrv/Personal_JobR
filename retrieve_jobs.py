@@ -21,14 +21,17 @@ from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 import desktop
+import rates
 import results_file
 import settings as app_settings
 from experience import (JUNIOR_WORDS, contract_type, requires_language, salary_range, salary_text, score, skills_found,
                         work_mode, years_required)
 from i18n import _, set_language
 from settings import APP_DIR, write_safely
-from sources import BROWSE_SOURCES, COMPANY_SOURCE, REMOTE_SOURCES, SOURCES, company_jobs
-from sources.common import Job, Settings, canonical_url, check_online, has_word, new_session, page_text
+from zones import REMOTE_COUNTRIES
+from sources import BROWSE_SOURCES, COMPANY_SOURCE, REMOTE_SOURCES, SOURCES, US_SOURCES, company_jobs
+from sources.common import (Job, Settings, canonical_url, check_online, has_word, is_click_link, new_session,
+                            page_text)
 
 CACHE = APP_DIR / ".cache"
 CHECKED_FILE = CACHE / "checked_links.txt"  # every offer already looked at, kept or not
@@ -75,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         companies=[c for c in config["companies"]
                    if c.get("id", "").strip() and c.get("platform") in app_settings.COMPANY_PLATFORMS.values()],
         cities=config["cities"],
+        us_remote=bool(config["us_remote"]),
+        remote_countries=[code for code in config["remote_countries"] if code in REMOTE_COUNTRIES],
     )
     categories = {cat["name"]: cat["title_words"] for cat in config["categories"] if cat["name"].strip()}
     searches = list(dict.fromkeys(s for cat in config["categories"] for s in cat["searches"] if s.strip()))
@@ -96,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     seen |= _job_agent_links(config["job_agent_folder"])
     # the same offer still online: a duplicate; seen before but expired or gone from the file: republished
     seen_offers, first_seen = seen_before(old_rows, _load_seen())
+    rates.update(timeout=10)  # the day's dollar and pound rates, to compare salaries in euros (the last ones stay if it fails)
     history = _load_history()
     candidates: list[Job] = []
     failed: list[str] = []
@@ -131,9 +137,12 @@ def main(argv: list[str] | None = None) -> int:
                             or any(_has_whole_word(job.title, word) for word in excluded)
                             or any(_has_whole_word(job.company, word) for word in config["excluded_companies"])
                             or (name != COMPANY_SOURCE  # their "Limassol; Yerevan" means either city
+                                and name not in US_SOURCES  # "Atlanta, Georgia" is not the country
                                 and any(_has_whole_word(job.location, place) for place in config["excluded_places"]))
                             or _too_old(job.posted, settings.max_age_days)
-                            or (name not in REMOTE_SOURCES and not _in_area(job.location, config["cities"]))):
+                            or (name not in REMOTE_SOURCES
+                                and not (name == COMPANY_SOURCE and job.work_mode == "Télétravail")
+                                and not _in_area(job.location, config["cities"]))):
                         continue
                     seen.add(job.url)
                     key = _offer_key(job.title, job.company)
@@ -454,7 +463,7 @@ def _read_offers(jobs: list[Job], filters: Filters, progress: _Progress) -> list
 
 def _rejection(session, job: Job, filters: Filters) -> str:
     """Reads the posting and fills in its details: why it is dropped ("langue", "salaire"...), or "" to keep it."""
-    if not job.description:
+    if not job.description and not is_click_link(job.url):
         try:
             job.description = page_text(session, job.url)
         except Exception:
@@ -476,7 +485,7 @@ def _rejection(session, job: Job, filters: Filters) -> str:
         return "contrat"
     if job.work_mode and job.work_mode not in filters.work_modes:
         return "mode de travail"
-    if filters.min_salary and job.salary and job.salary[1] < filters.min_salary:
+    if filters.min_salary and job.salary and rates.to_euros(job.salary[1], job.salary[2]) < filters.min_salary:
         return "salaire"
     if job.experience == "page non lue":
         return ""

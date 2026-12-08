@@ -105,7 +105,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         self.companies_tab = self._tab(_("Entreprises"), self._build_companies)
         self.search_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.search_tab, text=_("Recherche"))
-        self._tab(_("Informations"), self._build_info, scroll=False)  # a text block that scrolls by itself
+        self.info_tab = self._tab(_("Informations"), self._build_info, scroll=False)  # a text block that scrolls by itself
         self._make_settings_variables()
         self.company_rows: list[dict] = []
         self.company_data: list[dict] = []

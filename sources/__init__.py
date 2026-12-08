@@ -1,5 +1,5 @@
 """Every job site the app can read, by the name used in settings.json."""
-from . import cyprus_sites, eures, international, remote_boards
+from . import cyprus_sites, eures, international, remote_boards, usa_sites
 from .companies import company_jobs
 
 SOURCES = {
@@ -16,6 +16,10 @@ SOURCES = {
     "remoteok": remote_boards.remoteok,
     "jobicy": remote_boards.jobicy,
     "remotive": remote_boards.remotive,
+    "workingnomads": remote_boards.workingnomads,
+    "cryptojobslist": remote_boards.cryptojobslist,
+    "jobgether": remote_boards.jobgether,
+    "getit": usa_sites.getit,
 }
 
 # Sites read in full (by category, not by search): called once per run, each offer's search is its category there.
@@ -31,6 +35,11 @@ COMPANY_SOURCE = "companies"
 
 # Remote-work boards: their offers are not tied to a city, so the city filter skips them.
 # Djinni also lists offers in a Cypriot office, but most are remote: it checks the places itself.
-REMOTE_SOURCES = {"remotive", "remoteok", "jobicy", "weworkremotely", "himalayas", "djinni"}
+REMOTE_SOURCES = {"remotive", "remoteok", "jobicy", "weworkremotely", "himalayas", "djinni", "workingnomads",
+                  "cryptojobslist", "jobgether", "getit"}
 
-__all__ = ["SOURCES", "BROWSE_SOURCES", "COMPANY_SOURCE", "REMOTE_SOURCES", "company_jobs"]
+# Sites in the United States: "Lieux exclus" (made for Cyprus offers that are in fact abroad) is not used there,
+# as "Atlanta, Georgia" is not the country.
+US_SOURCES = {"getit"}
+
+__all__ = ["SOURCES", "BROWSE_SOURCES", "COMPANY_SOURCE", "REMOTE_SOURCES", "US_SOURCES", "company_jobs"]

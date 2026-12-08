@@ -35,7 +35,22 @@ SITE_NAMES = {
     "jobicy": "Jobicy (télétravail)",
     "remotive": "Remotive (télétravail)",
     "weworkremotely": "We Work Remotely (télétravail)",
-    "himalayas": "Himalayas (télétravail ouvert à Chypre)",
+    "himalayas": "Himalayas (télétravail ouvert à Chypre et aux pays cochés)",
+    "workingnomads": "Working Nomads (télétravail)",
+    "jobgether": "Jobgether (télétravail ouvert à Chypre et aux pays cochés)",
+    "cryptojobslist": "CryptoJobsList (crypto, web3 et fintech, en télétravail)",
+    "getit": "get.it (offres aux États-Unis, en télétravail)",
+}
+
+# The columns of the Sites tab: each site in one of them (a test checks that none is forgotten).
+SITE_GROUPS = {
+    "Chypre": ["ergodotisi", "cyprusjobs", "cypruswork", "kariera", "careerfinders", "eures", "workable",
+               "companies"],
+    "Tech et international": ["djinni", "relocate", "eurotechjobs"],
+    "Fintech et finance": ["fxcareer", "emeraldzebra", "cryptojobslist"],
+    "Télétravail": ["remoteok", "jobicy", "remotive", "weworkremotely", "himalayas", "workingnomads",
+                    "jobgether"],
+    "États-Unis": ["getit"],
 }
 
 # CareerFinders lists its offers by category: name shown on the site -> code in its links.
@@ -55,6 +70,32 @@ CAREERFINDERS_CATEGORIES = {
 # Hiring platforms whose job lists are public: name shown in the window -> code used by sources/companies.py.
 COMPANY_PLATFORMS = {"Greenhouse": "greenhouse", "Lever": "lever", "Workable": "workable",
                      "SmartRecruiters": "smartrecruiters"}
+# Fintech companies whose job lists are public and hold many remote offers (checked in December 2026), proposed
+# in the Companies tab with "remote" ticked. XM also has many offers in Cyprus.
+FINTECH_COMPANIES = [
+    {"name": "XM", "platform": "lever", "id": "xm"},
+    {"name": "Stripe", "platform": "greenhouse", "id": "stripe"},
+    {"name": "Coinbase", "platform": "greenhouse", "id": "coinbase"},
+    {"name": "Affirm", "platform": "greenhouse", "id": "affirm"},
+    {"name": "Mercury", "platform": "greenhouse", "id": "mercury"},
+    {"name": "Alpaca", "platform": "greenhouse", "id": "alpaca"},
+    {"name": "ConsenSys", "platform": "greenhouse", "id": "consensys"},
+    {"name": "OKX", "platform": "greenhouse", "id": "okx"},
+    {"name": "Gemini", "platform": "greenhouse", "id": "gemini"},
+    {"name": "Payoneer", "platform": "greenhouse", "id": "payoneer"},
+    {"name": "BitGo", "platform": "greenhouse", "id": "bitgo"},
+    {"name": "Anchorage Digital", "platform": "lever", "id": "anchorage"},
+    {"name": "MoonPay", "platform": "lever", "id": "moonpay"},
+]
+# A ready-made job type for the jobs of payment, crypto and trading companies, added from the Job types tab.
+# Put last, it only takes the titles no other type wants ("payments developer" stays in dev).
+FINTECH_TYPE = {
+    "name": "Fintech",
+    "searches": ["fintech", "payments", "compliance", "kyc", "fraud"],
+    "title_words": ["fintech", "payment", "compliance", "kyc", "aml", "anti-money", "fraud", "risk analyst",
+                    "onboarding", "back office", "back-office", "settlement", "reconciliation", "treasury",
+                    "crypto", "blockchain", "web3", "psp", "dealing", "forex", "trading"],
+}
 CONTRACTS = ["Temps plein", "Temps partiel", "Stage", "Contrat / freelance"]
 WORK_MODES = ["Sur place", "Hybride", "Télétravail"]
 
@@ -129,6 +170,10 @@ DEFAULTS = {
     "min_salary": 0,  # € gross per month; offers that don't say are kept; 0 = no condition
     "remote_locations": ["anywhere", "worldwide", "europe", "emea", "eu", "cyprus", "remote"],
     "max_pages": 3,
+    # remote boards: also keep the offers only open to people living in the USA ("USA only", "US")
+    "us_remote": True,
+    # remote offers only open to people living in these countries are kept too (zones.REMOTE_COUNTRIES keys)
+    "remote_countries": [],
     "job_agent_folder": "../job_agent",
     # Djinni and Himalayas are mostly fully remote offers (worldwide, Europe): ticked when you want those
     "sources": {name: name not in ("djinni", "himalayas") for name in SITE_NAMES},

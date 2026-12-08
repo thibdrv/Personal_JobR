@@ -7,6 +7,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+from zones import REMOTE_COUNTRIES, mentions_usa  # noqa: F401 - "USA only", "Remote - US": used by the sources from here
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/130.0 Safari/537.36"
@@ -41,6 +43,38 @@ class Settings:
     careerfinders_categories: list[tuple[str, str]] = field(default_factory=list)  # (name, code)
     companies: list[dict] = field(default_factory=list)  # {"name", "platform", "id"}
     cities: list[str] = field(default_factory=list)
+    us_remote: bool = False  # remote boards: also keep the offers only open to people living in the USA
+    remote_countries: list[str] = field(default_factory=list)  # and those for France, the UK (zones.py keys)
+
+
+# Links that count a paid click each time they are opened (get.it): only a person opens them, never the app.
+# They also carry a different token at each search, which is kept: without it the link no longer opens.
+CLICK_LINKS = ("click.get.it",)
+
+
+# What says a job is remote without saying where: "Remote", "Fully remote", "Anywhere", "Remote roles"
+_REMOTE_WORDS = re.compile(r"\b(?:remote|fully|anywhere|roles?|based|first|only|work from home|wfh)\b", re.IGNORECASE)
+
+
+def in_countries(location: str, countries: list[str]) -> bool:
+    """True when the place names one of the countries ticked in the Sites tab ("UK Only", "Paris, France")."""
+    return any(REMOTE_COUNTRIES[code].words.search(location) for code in countries if code in REMOTE_COUNTRIES)
+
+
+def remote_open_to_you(location: str, allowed: list[str], us_remote: bool, countries: list[str] = ()) -> bool:
+    """For a remote offer: True when its place is one of the remote zones of the settings ("europe", "emea"...),
+    or it gives no place at all ("Remote"), or it is open to the USA, France or the UK and you keep those.
+    "Remote (UK)" without the UK ticked, "Remote Poland" or "Taiwan (Remote)" are for people living there: False."""
+    if (us_remote and mentions_usa(location)) or in_countries(location, list(countries)):
+        return True
+    zones = [zone for zone in allowed if zone.lower() not in ("remote", "anywhere")]
+    if any(re.search(rf"\b{re.escape(zone)}\b", location, re.IGNORECASE) for zone in zones):
+        return True
+    return not mentions_usa(location) and not re.search(r"[^\W\d_]", _REMOTE_WORDS.sub("", location))
+
+
+def is_click_link(url: str) -> bool:
+    return urlsplit(url).netloc.lower() in CLICK_LINKS
 
 
 def new_session() -> requests.Session:
@@ -68,7 +102,14 @@ def fetch(session: requests.Session, url: str, params: dict | None = None,
             error = str(exc)
             continue
         if response.status_code == 200:
-            return response.json() if as_json else response.text
+            if as_json:
+                return response.json()
+            if "charset" not in response.headers.get("content-type", "").lower():
+                try:  # no charset said: requests reads it as Latin-1, though most pages are in UTF-8 (Jobgether)
+                    return response.content.decode("utf-8")
+                except UnicodeDecodeError:
+                    pass
+            return response.text
         error = f"HTTP {response.status_code}"
         if response.status_code in (429, 999):  # "too many requests": the site needs a real break
             time.sleep(30 * (attempt + 1))
@@ -103,6 +144,8 @@ def canonical_url(url: str) -> str:
     match = re.search(r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d+)", url)
     if match:
         return f"https://www.linkedin.com/jobs/view/{match.group(1)}/"
+    if is_click_link(url):
+        return url.strip()  # its query is what opens the offer (the same offer twice is caught by title and company)
     parts = urlsplit(url.strip())
     return urlunsplit((parts.scheme or "https", parts.netloc.lower(), parts.path, "", ""))
 
@@ -129,6 +172,8 @@ def check_online(session: requests.Session, url: str) -> bool | None:
     """True while the offer is still published, False once removed or closed, None when the site can't tell."""
     from bs4 import BeautifulSoup
 
+    if is_click_link(url):
+        return None  # opening it would be billed to the employer as a click
     time.sleep(random.uniform(1.0, 2.0))
     try:
         response = session.get(url, timeout=25)

@@ -5,6 +5,8 @@ from tkinter import messagebox, ttk
 import settings as app_settings
 from i18n import _, value
 from window.common import TITLE, join_list, split_list
+from window.info_tab import EUROPE_HEADING, USA_HEADING
+from zones import REMOTE_COUNTRIES
 
 
 class SettingsTabs:
@@ -23,6 +25,8 @@ class SettingsTabs:
         self.contract_vars = {name: tk.BooleanVar() for name in app_settings.CONTRACTS}
         self.mode_vars = {name: tk.BooleanVar() for name in app_settings.WORK_MODES}
         self.site_vars = {name: tk.BooleanVar() for name in app_settings.SITE_NAMES}
+        self.us_remote = tk.BooleanVar()
+        self.country_vars = {code: tk.BooleanVar() for code in REMOTE_COUNTRIES}  # France, UK
         self.careerfinders_vars = {name: tk.BooleanVar() for name in app_settings.CAREERFINDERS_CATEGORIES}
         self.type_data: list[dict] = []  # the job types while their tab hasn't been opened
         self.type_rows: list[dict] = []  # their widgets, once it has
@@ -96,17 +100,64 @@ class SettingsTabs:
 
     def _build_sites(self, tab: ttk.Frame) -> None:
         ttk.Label(tab, text=_("Sites à interroger :"), font="RJSection").pack(anchor="w", pady=(0, 4))
-        sites = ttk.Frame(tab)
-        sites.pack(anchor="w", fill="x")
-        for index, (name, label) in enumerate(app_settings.SITE_NAMES.items()):
-            ttk.Checkbutton(sites, text=_(label), variable=self.site_vars[name]).grid(
-                row=index // 2, column=index % 2, sticky="w", padx=(0, 30), pady=2)
+        columns = ttk.Frame(tab)
+        columns.pack(anchor="w", fill="x")
+        for column, (group, names) in enumerate(app_settings.SITE_GROUPS.items()):
+            columns.columnconfigure(column, weight=1, uniform="sites")
+            sites = ttk.LabelFrame(columns, text=_(group), padding=8)
+            sites.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
+            hints = []
+            for name in names:
+                # "Djinni (tech : Chypre et télétravail…)": the name ticked, what it holds written under it
+                site, _sep, about = _(app_settings.SITE_NAMES[name]).partition(" (")
+                ttk.Checkbutton(sites, text=site, variable=self.site_vars[name], style="Site.TCheckbutton").pack(
+                    anchor="w", pady=(4, 0))
+                if about:
+                    hints.append(ttk.Label(sites, text=about.removesuffix(")"), style="Hint.TLabel", wraplength=170))
+                    hints[-1].pack(anchor="w", padx=(22, 0))
+            if group == "Télétravail":
+                ttk.Separator(sites).pack(fill="x", pady=(10, 6))
+                for code, text in (("france", _("Télétravail réservé à la France")),
+                                   ("uk", _("Télétravail réservé au Royaume-Uni"))):
+                    ttk.Checkbutton(sites, text=text, variable=self.country_vars[code],
+                                    style="Site.TCheckbutton").pack(anchor="w", pady=(4, 0))
+                hints.append(ttk.Label(sites, style="Hint.TLabel", wraplength=170, text=_(
+                    "Gardé aussi sur ces sites et pour les entreprises suivies : « UK Only », « Remote - France ». "
+                    "Il faut souvent y vivre, ou y avoir le droit de travailler.")))
+                hints[-1].pack(anchor="w", padx=(22, 0))
+                link = ttk.Label(sites, text=_("Ce qu'il faut pour la France et le Royaume-Uni →"), cursor="hand2",
+                                 foreground="#4a90e8" if self.theme == "dark" else "#1f6fd1", wraplength=170)
+                link.pack(anchor="w", pady=(8, 0))
+                link.bind("<Button-1>", lambda event: self.show_info(EUROPE_HEADING))
+                hints.append(link)
+            if group == "États-Unis":
+                ttk.Separator(sites).pack(fill="x", pady=(10, 6))
+                ttk.Checkbutton(sites, text=_("Télétravail réservé aux USA"), variable=self.us_remote,
+                                style="Site.TCheckbutton").pack(anchor="w")
+                hints.append(ttk.Label(sites, style="Hint.TLabel", wraplength=170, text=_(
+                    "Gardé aussi sur les sites de télétravail (RemoteOK, Remotive…). Ces offres demandent "
+                    "presque toujours le droit de travailler aux États-Unis.")))
+                hints[-1].pack(anchor="w", padx=(22, 0))
+                link = ttk.Label(sites, text=_("Ce qu'il faut pour travailler aux États-Unis →"), cursor="hand2",
+                                 foreground="#4a90e8" if self.theme == "dark" else "#1f6fd1", wraplength=170)
+                link.pack(anchor="w", pady=(8, 0))
+                link.bind("<Button-1>", lambda event: self.show_info(USA_HEADING))
+                hints.append(link)
+            # names and hints wrap to the width of their column, whatever the size of the window and of the text
+            # (the columns all have the same width: one width for every name)
+            sites.bind("<Configure>", lambda event, labels=hints: self._wrap_sites(event.width, labels))
         box = ttk.LabelFrame(tab, text=_("Catégories lues sur CareerFinders (toutes leurs offres sont prises, "
                                          "puis passent par les mêmes filtres)"), padding=8)
         box.pack(anchor="w", fill="x", pady=(12, 0))
         for index, name in enumerate(app_settings.CAREERFINDERS_CATEGORIES):
             ttk.Checkbutton(box, text=name, variable=self.careerfinders_vars[name]).grid(
                 row=index // 4, column=index % 4, sticky="w", padx=(0, 14), pady=1)
+
+    @staticmethod
+    def _wrap_sites(width: int, hints: list[ttk.Label]) -> None:
+        ttk.Style().configure("Site.TCheckbutton", wraplength=max(100, width - 40))
+        for hint in hints:
+            hint.configure(wraplength=max(100, width - 44))
 
     def _build_types(self, tab: ttk.Frame) -> None:
         self.types_built = True
@@ -144,8 +195,16 @@ class SettingsTabs:
             ttk.Button(tab, text=_("Supprimer"), command=lambda i=index: self._remove_type(i)).grid(
                 row=row, column=3, sticky="n", pady=3)
             self.type_rows.append({"name": name, "searches": searches, "words": words})
-        ttk.Button(tab, text=_("+ Ajouter un type de poste"), command=self._add_type).grid(
-            row=len(categories) + 2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        buttons = ttk.Frame(tab)
+        buttons.grid(row=len(categories) + 2, column=0, columnspan=4, sticky="w", pady=(8, 0))
+        ttk.Button(buttons, text=_("+ Ajouter un type de poste"), command=self._add_type).pack(side="left")
+        if not any(category["name"].strip().lower() == app_settings.FINTECH_TYPE["name"].lower()
+                   for category in categories):
+            ttk.Button(buttons, text=_("+ Ajouter le type Fintech"), command=self._add_fintech_type).pack(
+                side="left", padx=(8, 0))
+            ttk.Label(buttons, style="Hint.TLabel", text=_(
+                "paiement, conformité (KYC, AML), fraude, crypto, trading : à mettre avec les fintechs de "
+                "l'onglet Entreprises")).pack(side="left", padx=(8, 0))
         self._style_texts()
 
     def _types_from_form(self) -> list[dict]:
@@ -157,6 +216,12 @@ class SettingsTabs:
 
     def _add_type(self) -> None:
         self._render_types(self._types_from_form() + [{"name": "", "searches": [], "title_words": []}])
+
+    def _add_fintech_type(self) -> None:
+        """The ready-made Fintech type, last: the types above keep the titles they already take."""
+        fintech = app_settings.FINTECH_TYPE
+        self._render_types(self._types_from_form() + [{key: (list(item) if isinstance(item, list) else item)
+                                                       for key, item in fintech.items()}])
 
     def _remove_type(self, index: int) -> None:
         categories = self._types_from_form()
@@ -187,6 +252,9 @@ class SettingsTabs:
         self.notify.set(settings["notify"])
         self.companies_keep_all.set(settings["companies_keep_all"])
         self.check_online.set(settings["check_online"])
+        self.us_remote.set(settings["us_remote"])
+        for code, variable in self.country_vars.items():
+            variable.set(code in settings["remote_countries"])
         self.backups_to_keep.set(settings["backups_to_keep"])
         for variables, key in ((self.site_vars, "sources"), (self.contract_vars, "contracts"),
                                (self.mode_vars, "work_modes")):
@@ -228,6 +296,8 @@ class SettingsTabs:
         settings["forbidden_words"] = split_list(self.forbidden.get())
         settings["excluded_companies"] = split_list(self.companies_out.get())
         settings["sources"] = {name: var.get() for name, var in self.site_vars.items()}
+        settings["us_remote"] = self.us_remote.get()
+        settings["remote_countries"] = [code for code, variable in self.country_vars.items() if variable.get()]
         settings["contracts"] = {name: var.get() for name, var in self.contract_vars.items()}
         settings["work_modes"] = {name: var.get() for name, var in self.mode_vars.items()}
         settings["careerfinders_categories"] = [name for name, var in self.careerfinders_vars.items() if var.get()]

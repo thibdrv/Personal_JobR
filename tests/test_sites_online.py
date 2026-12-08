@@ -11,7 +11,7 @@ import re
 import unittest
 
 import settings as app_settings
-from sources import BROWSE_SOURCES, SOURCES, company_jobs, remote_boards
+from sources import BROWSE_SOURCES, SOURCES, companies, company_jobs, remote_boards
 from sources.common import Settings, fetch, new_session
 
 ONLINE = os.environ.get("RETRIEVE_JOB_ONLINE") == "1"
@@ -20,10 +20,13 @@ SETTINGS = Settings(max_pages=1, max_age_days=31, remote_locations=app_settings.
                     cities=app_settings.DEFAULTS["cities"])
 # A search that always has offers on each site
 SEARCHES = {"ergodotisi": "sales", "cyprusjobs": "sales", "cypruswork": "sales", "fxcareer": "sales",
-            "kariera": "sales", "eures": "sales", "workable": "sales", "djinni": "sales", "himalayas": "sales"}
+            "kariera": "sales", "eures": "sales", "workable": "sales", "djinni": "sales", "himalayas": "sales",
+            "jobgether": "sales", "getit": "sales"}
 # Boards that give their whole list at once: the list must not be empty (a search in it may well be)
 FEEDS = {"remoteok": remote_boards._load_remoteok, "jobicy": remote_boards._load_jobicy,
-         "remotive": remote_boards._load_remotive, "weworkremotely": remote_boards._load_weworkremotely}
+         "remotive": remote_boards._load_remotive, "weworkremotely": remote_boards._load_weworkremotely,
+         "workingnomads": remote_boards._load_workingnomads,
+         "cryptojobslist": lambda session: remote_boards._load_cryptojobslist(session, 1)}
 # One followed company per hiring platform
 COMPANIES = [{"name": "FxPro", "platform": "greenhouse", "id": "fxpro"},
              {"name": "Capital.com", "platform": "lever", "id": "capital"},
@@ -67,6 +70,14 @@ class Sites(unittest.TestCase):
                 jobs = company_jobs(new_session(), company, SETTINGS)  # it fails if the platform changed
                 if jobs:  # a company may have no offer in Cyprus today
                     self.assert_offers(jobs, company["name"])
+
+    def test_proposed_fintechs(self):
+        """Each fintech proposed in the Companies tab still has a public job list, read without the place filter."""
+        read = {"greenhouse": companies._greenhouse, "lever": companies._lever}
+        for company in app_settings.FINTECH_COMPANIES:
+            with self.subTest(company=company["name"]):
+                self.assert_offers(read[company["platform"]](new_session(), company["id"], company["name"]),
+                                   company["name"])
 
 
 if __name__ == "__main__":

@@ -28,8 +28,10 @@ from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import ttk
 
+import rates
 import results_file
 import settings as app_settings
+import zones
 from i18n import _, value
 from window.common import HISTORY_FILE, STATUSES, Scrollable, duration
 
@@ -68,7 +70,8 @@ SITE_SOURCES = {"ergodotisi": "Ergodotisi", "cyprusjobs": "CyprusJobs", "cyprusw
                 "fxcareer": "FxCareer", "kariera": "Kariera", "eures": "EURES", "workable": "Workable",
                 "djinni": "Djinni", "relocate": "Relocate.me", "eurotechjobs": "EuroTechJobs", "careerfinders": "CareerFinders",
                 "emeraldzebra": "EmeraldZebra", "remoteok": "RemoteOK", "jobicy": "Jobicy", "remotive": "Remotive",
-                "weworkremotely": "WeWorkRemotely", "himalayas": "Himalayas"}
+                "weworkremotely": "WeWorkRemotely", "himalayas": "Himalayas", "workingnomads": "WorkingNomads",
+                "cryptojobslist": "CryptoJobsList", "jobgether": "Jobgether", "getit": "get.it"}
 EXPERIENCE_BANDS = ["0–1 an", "2 ans", "3 ans et plus", "non précisé"]
 MAIN_CITIES = ["Limassol", "Nicosia", "Larnaca"]  # the summary under the offers per week
 FEW = 3  # a median on fewer offers than this is shown faint: an indication, not a rule
@@ -84,9 +87,9 @@ _chosen = {"period": "all", "page": 0}  # kept while the app is open (and in .ca
 PAGES = [
     ("Vue d'ensemble", ["offers", "last_days", "applied", "median"], [("weeks", 2, 330), ("main_cities", 2, None)]),
     ("Offres", ["offers", "new", "expired"],
-     [("modes", 2, 62), ("experience", 2, 62), ("category_weeks", 2, None), ("sites_table", 2, None),
+     [("modes", 2, 62), ("zones", 2, 62), ("experience", 2, 62), ("category_weeks", 2, None), ("sites_table", 2, None),
       ("companies", 1, 290), ("cities", 1, 290)]),
-    ("Candidatures", ["to_review", "applied", "interviews", "rate"], [("statuses", 1, 280), ("applications", 1, 280)]),
+    ("Candidatures", ["to_review", "applied", "interviews", "rate"], [("statuses", 1, 280), ("applications", 1, 280), ("zone_answers", 2, None)]),
     ("Salaires", ["median", "with_salary", "above_minimum"],
      [("salary_categories", 1, 300), ("salary_cities", 1, 300), ("salary_bands", 2, 240),
       ("best_paid", 2, None)]),
@@ -233,6 +236,23 @@ def salary_bands(amounts: list[int]) -> list[tuple[int, int, int]]:
             for low in range(start, end, step)]
 
 
+def offer_zone(offer: dict) -> str:
+    """Chypre, Europe / monde or États-Unis (see zones.py); the Zone column when the offer has it."""
+    return offer.get("Zone") or zones.zone(offer)
+
+
+def zone_rows(applications: list[dict]) -> list[dict]:
+    """For each zone: the applications sent there, the interviews and refusals they got, and the response rate."""
+    rows = []
+    for name in zones.ZONES:
+        statuses = Counter(offer.get("Statut", "") for offer in applications if offer_zone(offer) == name)
+        applied = sum(statuses[status] for status in APPLIED)
+        answers = statuses["Entretien"] + statuses["Refusé"]
+        rows.append({"name": name, "applied": applied, "interviews": statuses["Entretien"],
+                     "refused": statuses["Refusé"], "rate": f"{round(100 * answers / applied)} %" if applied else "–"})
+    return rows
+
+
 def main_city_rows(offers: list[dict]) -> list[dict]:
     """For Limassol, Nicosia and Larnaca: their offers, their share of all the offers given, and the average and
     median of the salaries in euros of those offers (None without any)."""
@@ -265,6 +285,7 @@ class StatsView:
         line = tkfont.nametofont(FONT).metrics("linespace")
         self.row = max(ROW, line + 8)  # a table line, at the chosen text size
         table_heights = {"main_cities": self.row * (len(MAIN_CITIES) + 1) + 2 * line + 10,
+                         "zone_answers": self.row * (len(zones.ZONES) + 1) + 2 * line + 10,
                          "category_weeks": self.row * 9 + 6,
                          "sites_table": self.row * (len(app_settings.SITE_NAMES) + 1) + 3 * line + 12,
                          "best_paid": self.row * 11 + 2 * line + 8}
@@ -473,7 +494,7 @@ class StatsView:
                         "", 0),
             "median": (self._euros(statistics.median(pay)) if pay else "–", _("salaire médian (€ brut / mois)"),
                        "", 0),
-            "with_salary": (len(pay), _("offres avec un salaire en €"), "", 0),
+            "with_salary": (len(pay), _("offres avec un salaire"), "", 0),
             "above_minimum": above,
             "applied": (applied, _("candidatures envoyées"), "", 0),
             "interviews": (statuses["Entretien"], _("entretiens"), "", 0),
@@ -561,7 +582,7 @@ class StatsView:
                      "choisis une période plus longue.")
         no_application = _("Pas encore de candidature sur cette période : choisis un statut pour une offre dans "
                            "l'onglet Résultats (menu Statut).")
-        no_salary = _("Aucune offre de cette période n'indique de salaire en euros.")
+        no_salary = _("Aucune offre de cette période n'indique de salaire.")
         today, days = date.today(), self._period_days()
         unstated = value("non précisé")
         if key == "weeks":
@@ -590,6 +611,14 @@ class StatsView:
             title.configure(text=_("Mode de travail"))
             counts = Counter(value(offer.get("Mode de travail", "")) or unstated for offer in self.offers)
             self._split(canvas, counts, no_offer, pick=lambda name: ("Mode de travail", name))
+        elif key == "zones":
+            title.configure(text=_("Zone des offres"))
+            counts = Counter(value(offer_zone(offer)) for offer in self.offers)
+            self._split(canvas, counts, no_offer, order=[value(name) for name in zones.ZONES],
+                        pick=lambda name: ("Zone", name))
+        elif key == "zone_answers":
+            title.configure(text=_("Réponses par zone"))
+            self._zone_table(canvas)
         elif key == "experience":
             title.configure(text=_("Expérience demandée"))
             counts = Counter(_(experience_band(offer.get("Expérience", ""))) for offer in self.offers)
@@ -896,6 +925,21 @@ class StatsView:
                            "qui n'en trouve aucune peut être décoché dans l'onglet Sites. Clic sur un site : voir "
                            "ses offres dans Résultats."))
 
+    def _zone_table(self, canvas: tk.Canvas) -> None:
+        """Applications, interviews, refusals and response rate in Cyprus, in Europe / the world and in the USA."""
+        rows = zone_rows(self.applications)
+        shown = [[value(row["name"]), str(row["applied"]), str(row["interviews"]), str(row["refused"]), row["rate"]]
+                 for row in rows]
+
+        def show(index: int) -> None:
+            if self.pick:
+                self.pick("Zone", value(rows[index]["name"]))
+        self._table(canvas, [_("Zone"), _("Candidatures"), _("Entretiens"), _("Refus"), _("Taux de réponse")],
+                    [0.32, 0.17, 0.17, 0.17, 0.17], shown,
+                    faint={index for index, row in enumerate(rows) if not row["applied"]}, on_click=show,
+                    hint=_("Sur la période choisie. Taux de réponse : entretiens et refus reçus pour les "
+                           "candidatures envoyées. Clic sur une zone : voir ses offres dans Résultats."))
+
     def _main_cities(self, canvas: tk.Canvas) -> None:
         """The three main cities over the period: offers, share of all the offers, average and median salary."""
         rows = main_city_rows(self.offers)
@@ -911,8 +955,9 @@ class StatsView:
         self._table(canvas, [_("Ville"), _("Offres"), _("Part de toutes les offres"), _("Salaire moyen"),
                              _("Salaire médian"), _("Offres avec salaire")], [0.2, 0.12, 0.2, 0.16, 0.16, 0.16], shown,
                     faint={index for index, row in enumerate(rows) if not row["count"]}, on_click=show,
-                    hint=_("Sur la période choisie. Salaires en € brut par mois, sur les offres qui en donnent un en "
-                           "euros. Clic sur une ville : voir ses offres dans Résultats."))
+                    hint=_("Sur la période choisie. Salaires en € brut par mois, sur les offres qui en donnent un (les "
+                           "dollars et les livres convertis au taux du jour). Clic sur une ville : voir "
+                           "ses offres dans Résultats."))
 
     def _ranges(self, canvas: tk.Canvas, group, empty: str, pick=None) -> None:
         """Each group (category, city) on a line from its lowest to its highest salary, with a dot on its median;
@@ -1075,13 +1120,14 @@ def _ink_on(fill: str) -> str:
 
 
 def salary(offer: dict) -> int | None:
-    """The middle of the offer's salary range in € per month ("1 500–2 000 €/mois" -> 1750), None without one."""
-    match = re.fullmatch(r"([\d ]+?)(?:–([\d ]+?))? € */mois", offer.get("Salaire", "").strip())
+    """The middle of the offer's salary range in € per month ("1 500–2 000 €/mois" -> 1750), None without one.
+    A salary in dollars or pounds is converted at the rates of the last search (see rates.py)."""
+    match = re.fullmatch(r"([\d ]+?)(?:–([\d ]+?))? *([€$£]) */mois", offer.get("Salaire", "").strip())
     if not match:
-        return None  # no salary, or in dollars or pounds
+        return None
     low = int(match.group(1).replace(" ", ""))
     high = int((match.group(2) or match.group(1)).replace(" ", ""))
-    return round((low + high) / 2)
+    return round(rates.to_euros((low + high) / 2, match.group(3)))
 
 
 def city(offer: dict) -> str:

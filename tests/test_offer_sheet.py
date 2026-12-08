@@ -39,7 +39,8 @@ class SalaryCompared(unittest.TestCase):
         self.assertIn("trop peu", salary_comparison({"Catégorie": "dev", "Salaire": "2 000 €/mois"}, self.data))
 
     def test_other_currencies_and_no_salary(self):
-        self.assertEqual(salary_comparison({"Salaire": "3 000 $/mois"}, self.data), "3 000 $/mois")
+        # dollars and pounds in euros, at the rate of the last search, with the amount written (tests/test_zones.py)
+        self.assertIn("€ (3 000 $)", salary_comparison({"Salaire": "3 000 $/mois"}, self.data))
         self.assertEqual(salary_comparison({"Salaire": ""}, self.data), "")
 
 

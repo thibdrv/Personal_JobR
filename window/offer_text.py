@@ -31,14 +31,17 @@ def heading_lines(text: str) -> list[int]:
 
 def salary_comparison(offer: dict, offers: list[dict]) -> str:
     """"2 400 € a month · 13 % above the median of the data offers (2 125 €, 38 offers)"; the salary as it is
-    written when it is not in euros; "" without a salary."""
+    in dollars or pounds converted to euros ("≈ 2 200 € (2 400 $)"); "" without a salary."""
     amount = salary(offer)
     if amount is None:
-        return offer.get("Salaire", "")  # in dollars or pounds: shown, not compared
+        return offer.get("Salaire", "")
     category = offer.get("Catégorie", "")
     shown = value(category) or _("non précisé")
     pay = [found for other in offers if other.get("Catégorie", "") == category and (found := salary(other))]
     money = f"{amount:,} €".replace(",", " ")
+    written = offer.get("Salaire", "").replace("/mois", "").strip()
+    if "€" not in written:  # in dollars or pounds: converted at the day's rate, the amount written kept beside
+        money = f"≈ {money} ({written})"
     if len(pay) < FEW:
         return _("{salary} par mois · trop peu d'offres « {category} » avec un salaire pour comparer").format(
             salary=money, category=shown)

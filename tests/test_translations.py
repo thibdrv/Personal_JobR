@@ -13,7 +13,8 @@ import i18n
 import results_file
 import retrieve_jobs
 import settings
-from window import common, stats_view
+import zones
+from window import common, info_tab, stats_view
 
 PROJECT = Path(__file__).resolve().parent.parent
 CODE = [*PROJECT.glob("*.py"), *(PROJECT / "window").glob("*.py"), *(PROJECT / "sources").glob("*.py")]
@@ -54,7 +55,8 @@ def rejection_reasons_and_experience() -> set[str]:
 
 def values_shown_translated() -> set[str]:
     """Values that reach _() or value() through a variable: site names, statuses, columns..."""
-    return {*settings.SITE_NAMES.values(), *settings.CONTRACTS, *settings.WORK_MODES, *common.STATUSES,
+    return {*settings.SITE_NAMES.values(), *settings.SITE_GROUPS, *settings.CONTRACTS, *settings.WORK_MODES,
+            *common.STATUSES,
             *common.WEEKDAYS, common.ALL, common.NO_STATUS, common.NOT_STATED, *results_file.HEADERS,
             *(name for name, _factor in [*common.TEXT_SIZES.values(), *common.DENSITIES.values()]),
             *(name for name, _tiles, _charts in stats_view.PAGES),
@@ -62,7 +64,8 @@ def values_shown_translated() -> set[str]:
             *stats_view.EXPERIENCE_BANDS,
             *(text for text, _color, _hover in common.SEARCH_BUTTON.values()),
             *results_file.SHEETS, *(heading for heading, _width in common.TABLE_COLUMNS.values()),
-            retrieve_jobs.FOLLOWED, results_file.ONLINE, results_file.EXPIRED, "non",
+            *zones.ZONES, *zones.WARNING_BADGES, *zones.HOUR_CITIES,
+            retrieve_jobs.FOLLOWED, info_tab.USA_HEADING, info_tab.EUROPE_HEADING, results_file.ONLINE, results_file.EXPIRED, "non",
             *rejection_reasons_and_experience()}
 
 

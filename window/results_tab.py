@@ -9,6 +9,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 import desktop
 import settings as app_settings
+import zones
 from i18n import _, to_french, value
 from window import memory
 from window.common import (ALL, CATEGORY_DOTS, EXCEL_FILE, EXPIRED, KEY, MENU_KEY, NO_STATUS, NOT_STATED,
@@ -18,10 +19,15 @@ from window.stats_view import StatsView
 
 # The badges of the offer sheet: background and text, light and dark (the status badges take the status colour)
 BADGES = {"light": {"plain": ("#ecebe6", "#2b2b2b"), "new": ("#fff1a8", "#4d3f00"), "republished": ("#ece0fa", "#4f2580"),
-                    "expired": ("#e4e4e4", "#5f5f5f")},
+                    "expired": ("#e4e4e4", "#5f5f5f"), "zone": ("#dcebfb", "#174a87")},
           "dark": {"plain": ("#34342f", "#e8e7e2"), "new": ("#5a4a00", "#fff4c2"), "republished": ("#40305a", "#eadcff"),
-                   "expired": ("#3a3a3a", "#bdbdbd")}}
+                   "expired": ("#3a3a3a", "#bdbdbd"), "zone": ("#1f3a5c", "#d6e7ff")}}
+# The line under the badges about working for the USA: red for what rules you out, amber for the hours alone
+US_LINE = {"light": ("#b42318", "#8a5300"), "dark": ("#ff8a80", "#ffcc80")}
 
+# The filters under the search box: column, name shown, width of the list
+FILTERED_COLUMNS = (("Zone", "Zone", 13), ("Site", "Site", 11), ("Mode de travail", "Mode", 9),
+                    ("Contrat", "Contrat", 11))
 UNDO_STEPS = 20  # changes of status or note that Ctrl+Z (Cmd+Z on a Mac) can take back
 
 
@@ -65,8 +71,8 @@ class ResultsTab:
                         command=self._show_offers).pack(side="left")
         more = ttk.Frame(tab)
         more.pack(fill="x", pady=(0, 8))
-        self.column_filters = {}  # column -> (variable, combobox): Site, Mode de travail, Contrat
-        for column, label, width in (("Site", "Site", 11), ("Mode de travail", "Mode", 9), ("Contrat", "Contrat", 11)):
+        self.column_filters = {}  # column -> (variable, combobox): Zone, Site, Mode de travail, Contrat
+        for column, label, width in FILTERED_COLUMNS:
             ttk.Label(more, text=_(label)).pack(side="left")
             variable = tk.StringVar(value=_(ALL))
             box = ttk.Combobox(more, textvariable=variable, state="readonly", width=width)
@@ -132,6 +138,8 @@ class ResultsTab:
         self.sheet_place.pack(anchor="w")
         self.sheet_badges = tk.Frame(sheet)
         self.sheet_badges.pack(fill="x", pady=(4, 2))
+        self.sheet_us = ttk.Label(sheet, wraplength=1000)  # shown only when the posting says something about it
+        self.sheet_us.bind("<Configure>", lambda e: self.sheet_us.configure(wraplength=max(300, e.width)))
         self.sheet_salary = ttk.Label(sheet)
         self.sheet_salary.pack(anchor="w")
         self.sheet_dates = ttk.Label(sheet, style="Hint.TLabel", wraplength=1000)
@@ -181,6 +189,8 @@ class ResultsTab:
         def read() -> tuple:
             import results_file
             offers = results_file.read_rows(with_new=True)
+            for offer in offers:  # worked out again: older files have no Zone, and its rules may have improved
+                offer["Zone"] = zones.zone(offer)
             order = results_file.category_order([c["name"] for c in app_settings.load()["categories"]], offers)
             return offers, results_file.descriptions(), order
 
@@ -312,7 +322,7 @@ class ResultsTab:
             chips.append((f"{_('Statut')} : {self.filter_status.get()}", lambda: self.filter_status.set(_(ALL))))
         if self.filter_text.get().strip():
             chips.append((f"« {self.filter_text.get().strip()} »", lambda: self.filter_text.set("")))
-        for column, label in (("Site", "Site"), ("Mode de travail", "Mode"), ("Contrat", "Contrat")):
+        for column, label, _width in FILTERED_COLUMNS:
             variable = self.column_filters[column][0]
             if variable.get() != _(ALL):
                 chips.append((f"{_(label)} : {variable.get()}", lambda v=variable: v.set(_(ALL))))
@@ -450,6 +460,7 @@ class ResultsTab:
             self.sheet_place.configure(text="   ·   ".join(
                 part for part in (offer.get("Entreprise"), offer.get("Ville"), offer.get("Site")) if part))
             self._badges(offer)
+            self._us_line(offer)
             self.sheet_salary.configure(text=salary_comparison(offer, self.offers))
             online = {"oui": _("oui"), EXPIRED: _("non, expirée")}.get(offer.get("En ligne", ""), _("pas encore vérifié"))
             self.sheet_dates.configure(text="   ·   ".join([
@@ -474,6 +485,7 @@ class ResultsTab:
                                               "pour trier."))
             for label in (self.sheet_place, self.sheet_salary, self.sheet_dates):
                 label.configure(text="")
+            self.sheet_us.pack_forget()
         self.description.configure(state="normal")
         self.description.delete("1.0", "end")
         self.description.insert("1.0", description)
@@ -505,6 +517,8 @@ class ResultsTab:
         if offer.get("En ligne") == EXPIRED:
             badges.append((_("Expirée"), "expired"))
         unstated = {"", "non précisé", "page non lue"}
+        if offer.get("Zone"):
+            badges.append((value(offer["Zone"]), "zone"))
         for column in ("Catégorie", "Mode de travail", "Contrat", "Expérience"):
             if offer.get(column, "") not in unstated:
                 badges.append((value(offer[column]), "plain"))
@@ -512,6 +526,23 @@ class ResultsTab:
             background, ink = ((STATUS_COLORS[kind], "#ffffff") if kind in STATUS_COLORS else colors[kind])
             tk.Label(self.sheet_badges, text=text, background=background, foreground=ink, font="RJText",
                      padx=8, pady=1).pack(side="left", padx=(0, 6))
+
+    def _us_line(self, offer: dict) -> None:
+        """What the posting says that matters for working for the USA: "⚠ US citizenship required · New York hours
+        (7 h of difference)". Hidden when it says nothing about it."""
+        description = offer.get("Description") or self.descriptions.get(offer.get("Lien", ""), "")
+        parts = [_(warning) for warning in zones.location_warnings(description)]
+        hours = zones.us_hours(description)
+        if hours:
+            city, gap = hours
+            parts.append(_("Horaires de {city} ({gap} h de décalage avec Chypre)").format(city=_(city), gap=gap) if city
+                         else _("Horaires américains ({gap} h de décalage avec Chypre)").format(gap=gap))
+        if not parts:
+            self.sheet_us.pack_forget()
+            return
+        red, amber = US_LINE.get(self.theme, US_LINE["light"])
+        self.sheet_us.configure(text="⚠ " + "  ·  ".join(parts), foreground=red if len(parts) > bool(hours) else amber)
+        self.sheet_us.pack(anchor="w", fill="x", before=self.sheet_salary)
 
     def _status_menu(self, parent) -> tk.Menu:
         menu = tk.Menu(parent, tearoff=False)

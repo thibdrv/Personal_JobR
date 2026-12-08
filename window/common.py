@@ -34,10 +34,11 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TITLE = "Retrieve Job"
 # Results table: column -> (heading, width); the headings are translated when shown
 TABLE_COLUMNS = {"Score": ("Score", 45), "Titre": ("Titre", 250), "Statut": ("Statut", 85),
-                 "Entreprise": ("Entreprise", 115), "Ville": ("Ville", 90), "Catégorie": ("Catégorie", 115),
+                 "Entreprise": ("Entreprise", 115), "Ville": ("Ville", 90), "Zone": ("Zone", 80),
+                 "Catégorie": ("Catégorie", 115),
                  "Expérience": ("Expérience", 75), "Contrat": ("Contrat", 85), "Mode de travail": ("Mode", 75),
                  "Salaire": ("Salaire", 90), "Site": ("Site", 85)}
-TRANSLATED_COLUMNS = {"Statut", "Catégorie", "Expérience", "Contrat", "Mode de travail", "Salaire"}
+TRANSLATED_COLUMNS = {"Statut", "Catégorie", "Expérience", "Contrat", "Mode de travail", "Salaire", "Zone"}
 STATUSES = ["À voir", "Postulé", "Entretien", "Refusé", "Pas intéressé"]
 ALL = "Toutes"
 NO_STATUS = "Sans statut"

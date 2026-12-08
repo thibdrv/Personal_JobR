@@ -145,8 +145,9 @@ class Salary(unittest.TestCase):
         self.assertEqual(salary({"Salaire": "1 500–2 000 €/mois"}), 1750)
         self.assertEqual(salary({"Salaire": "1 200 €/mois"}), 1200)
 
-    def test_other_currencies_and_no_salary_are_left_out(self):
-        self.assertIsNone(salary({"Salaire": "833–4 167 $/mois"}))
+    def test_no_salary_is_left_out(self):
+        # dollars and pounds are converted to euros: see tests/test_zones.py
+        self.assertIsNone(salary({"Salaire": "about 2 000/mois"}))
         self.assertIsNone(salary({"Salaire": ""}))
         self.assertIsNone(salary({}))
 

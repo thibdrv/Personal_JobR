@@ -15,6 +15,7 @@ from pathlib import Path
 
 from i18n import _, to_french, value
 from settings import APP_DIR, replace_file, write_safely
+from zones import zone
 
 RESULTS = APP_DIR / "results"
 EXCEL_FILE = RESULTS / "jobs.xlsx"
@@ -24,12 +25,13 @@ DESCRIPTIONS_FILE = CACHE / "descriptions.json"  # link -> text of the offer
 ONLINE_FILE = CACHE / "online_checks.json"  # link -> date it was last checked
 # The same details as in the app: everything you can filter or sort there, you can in Excel too
 COLUMNS = [("Trouvée le", 12), ("Nouvelle", 10), ("Catégorie", 24), ("Score", 8), ("Titre", 55), ("Entreprise", 28),
-           ("Ville", 22), ("Publiée", 12), ("Expérience", 13), ("Contrat", 15), ("Mode de travail", 15),
+           ("Ville", 22), ("Zone", 14), ("Publiée", 12), ("Expérience", 13), ("Contrat", 15), ("Mode de travail", 15),
            ("Salaire", 20), ("Compétences", 30), ("Site", 14), ("Trouvée par", 20), ("Lien", 50), ("Statut", 18),
            ("Statut modifié le", 14), ("Notes", 40), ("En ligne", 11), ("Vérifiée le", 12), ("Republiée", 12),
            ("Description", 80)]
 HEADERS = [header for header, _width in COLUMNS]
-TRANSLATED = {"Nouvelle", "Catégorie", "Expérience", "Contrat", "Mode de travail", "Salaire", "Statut", "En ligne"}
+TRANSLATED = {"Nouvelle", "Catégorie", "Expérience", "Contrat", "Mode de travail", "Salaire", "Statut", "En ligne",
+              "Zone"}
 DESCRIPTION_LENGTH = 30000  # an Excel cell holds at most 32,767 characters
 NEW_OFFER_COLOR = "FFFF00"  # yellow: found by the latest search
 EXPIRED_COLOR = "9A9A9A"  # grey and struck through: no longer online
@@ -196,6 +198,7 @@ def write(new_rows: list[dict], old_rows: list[dict], category_order: list[str])
     for number, row in enumerate(new_rows + old_rows):
         row["Nouvelle"] = "oui" if number < len(new_rows) else "non"
         row["Description"] = (row.get("Description") or "")[:DESCRIPTION_LENGTH]
+        row["Zone"] = zone(row)  # also for the offers of files written before the Zone column
         sheet.append([_cell_value(header, row.get(header, "")) for header in HEADERS])
         line = sheet.max_row
         if row.get("Lien"):

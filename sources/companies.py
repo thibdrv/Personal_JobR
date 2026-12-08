@@ -1,7 +1,8 @@
 """Companies' own careers pages, read through the public job lists of their hiring platform.
 
 Greenhouse, Lever, Workable and SmartRecruiters each give a company's whole list in a few requests.
-Only the offers in Cyprus (or in one of the cities) are kept.
+The offers in Cyprus (or in one of the cities) are kept, and, for a company with "remote" ticked, its remote
+offers open to people living in Cyprus ("Remote - EMEA", "Remote") or in the USA when you keep those.
 """
 import html
 import re
@@ -10,15 +11,28 @@ from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 
 from experience import contract_type
-from .common import Job, Settings, clean, fetch
+from .common import Job, Settings, clean, fetch, remote_open_to_you
 
 
 def company_jobs(session, company: dict, settings: Settings) -> list[Job]:
     read = {"greenhouse": _greenhouse, "lever": _lever, "workable": _workable,
             "smartrecruiters": _smartrecruiters}[company["platform"]]
     places = ["cyprus", *settings.cities]
-    return [job for job in read(session, company["id"].strip(), company["name"])
-            if any(re.search(rf"\b{re.escape(place)}", job.location, re.IGNORECASE) for place in places)]
+    kept = []
+    for job in read(session, company["id"].strip(), company["name"]):
+        if any(re.search(rf"\b{re.escape(place)}", job.location, re.IGNORECASE) for place in places):
+            kept.append(job)
+        elif (company.get("remote") and is_remote(job)
+              and remote_open_to_you(job.location, settings.remote_locations, settings.us_remote,
+                                    settings.remote_countries)):
+            job.work_mode = "Télétravail"  # the search keeps it outside the cities for this
+            kept.append(job)
+    return kept
+
+
+def is_remote(job: Job) -> bool:
+    return (job.work_mode == "Télétravail"
+            or re.search(r"\bremote\b|anywhere", job.location, re.IGNORECASE) is not None)
 
 
 def _greenhouse(session, board: str, name: str) -> list[Job]:
