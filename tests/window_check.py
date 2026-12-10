@@ -146,6 +146,9 @@ def main() -> None:
         problems.append("going to a site does not make its line flash")
     if not all(label.bind("<Button-1>") for label in app.health_summary.values()):
         problems.append("the counts at the top of the Sites tab can't be clicked")
+    # widths where the columns of sites used to wrap their texts again and again, freezing the window
+    for width in (1026, 1029, 1362, 1150):
+        step(f"the Sites tab {width} px wide", lambda w=width: root.geometry(f"{w}x780"))
     app.notebook.select(1)
     step("hovering the charts", lambda: hover_charts(app))
 

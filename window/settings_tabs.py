@@ -107,6 +107,7 @@ class SettingsTabs:
     def _build_sites(self, tab: ttk.Frame) -> None:
         # the tab may be built again (theme, text size)
         self.site_health_labels, self.health_summary, self.site_checks = {}, {}, {}
+        self.sites_wrap_width = 0  # the width of the columns when their texts were last wrapped
         self.sites_inner = tab
         top = self.health_top = ttk.Frame(tab)
         top.pack(fill="x", pady=(0, 4))
@@ -123,6 +124,7 @@ class SettingsTabs:
         self.health_names = ttk.Frame(tab)
         columns = ttk.Frame(tab)
         columns.pack(anchor="w", fill="x")
+        all_hints: list[ttk.Label] = []
         for column, (group, names) in enumerate(app_settings.SITE_GROUPS.items()):
             columns.columnconfigure(column, weight=1, uniform="sites")
             sites = ttk.LabelFrame(columns, text=_(group), padding=8)
@@ -182,9 +184,10 @@ class SettingsTabs:
                 link.pack(anchor="w", pady=(8, 0))
                 link.bind("<Button-1>", lambda event: self.show_info(USA_HEADING))
                 hints.append(link)
-            # names and hints wrap to the width of their column, whatever the size of the window and of the text
-            # (the columns all have the same width: one width for every name)
-            sites.bind("<Configure>", lambda event, labels=hints: self._wrap_sites(event.width, labels))
+            all_hints += hints
+        # names and hints wrap to the width of a column, whatever the size of the window and of the text
+        columns.bind("<Configure>", lambda event: self._wrap_sites(event.width, all_hints,
+                                                                   len(app_settings.SITE_GROUPS)))
         self.refresh_site_health()
         box = ttk.LabelFrame(tab, text=_("Catégories lues sur CareerFinders (toutes leurs offres sont prises, "
                                          "puis passent par les mêmes filtres)"), padding=8)
@@ -291,12 +294,22 @@ class SettingsTabs:
         for delay, background in ((0, color), (450, ""), (650, color), (1700, "")):
             label.after(delay, lambda b=background: label.winfo_exists() and label.configure(background=b))
 
-    @staticmethod
-    def _wrap_sites(width: int, hints: list[ttk.Label]) -> None:
-        # the column, less its border and padding (20 px) and the tick before the name (about 34 px)
-        ttk.Style().configure("Site.TCheckbutton", wraplength=max(90, width - 54))
+    def _wrap_sites(self, width: int, hints: list[ttk.Label], count: int) -> None:
+        """Wraps the names and hints of the sites to the width of a column, out of the width of all of them.
+
+        Not out of each column's own width: a text wrapped to it changed the room it asked for, the grid then gave
+        its spare pixel to another column, which wrapped its texts again... the window froze (at 1026 px wide).
+        The width of all the columns comes from the window only, and a change of height alone changes nothing."""
+        if width == self.sites_wrap_width:
+            return
+        self.sites_wrap_width = width
+        column = (width - 8 * (count - 1)) // count - 2  # 8 px between columns; 2 px left for the rounding
+        style = ttk.Style()
+        # a column, less its border and padding (about 18 px) and the tick before the name (about 22 px)
+        if str(style.lookup("Site.TCheckbutton", "wraplength")) != str(max(90, column - 44)):
+            style.configure("Site.TCheckbutton", wraplength=max(90, column - 44))
         for hint in hints:
-            hint.configure(wraplength=max(100, width - 44))
+            hint.configure(wraplength=max(100, column - 44))
 
     def _build_types(self, tab: ttk.Frame) -> None:
         self.types_built = True
