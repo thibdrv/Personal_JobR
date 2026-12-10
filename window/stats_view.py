@@ -1077,7 +1077,9 @@ class StatsView:
         """Shows the exact value next to the pointer while it is over the item."""
         colors = COLORS[self.theme]
 
-        def show(event) -> None:
+        def show(event=None) -> None:
+            if event is None or not hasattr(event, "x"):
+                return  # some Tk versions (Ubuntu 22.04) may call a canvas item's binding without its event
             # The tooltip must never be under the pointer: there it hid the bar, the pointer "left" the bar,
             # the tooltip went, the pointer was back on the bar... an endless loop that froze the window.
             # So it goes up-right of the pointer, or up-left when there is no room on the right, or below it
@@ -1098,7 +1100,7 @@ class StatsView:
 
         canvas.tag_bind(item, "<Enter>", show, add="+")
         canvas.tag_bind(item, "<Motion>", show, add="+")
-        canvas.tag_bind(item, "<Leave>", lambda e: canvas.delete("tooltip"), add="+")
+        canvas.tag_bind(item, "<Leave>", lambda *_event: canvas.delete("tooltip"), add="+")  # event or not
 
 
 def _fit(font: tkfont.Font, text: str, room: float) -> str:
