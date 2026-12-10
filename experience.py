@@ -74,17 +74,19 @@ def requires_language(title: str, text: str, language: str) -> bool:
 
 
 # Contract and work mode, in the order they are checked: the first that fits wins.
+# English, then Catalan, Spanish and French (Andorran offers): "Contracte fixe, Jornada completa"
 _CONTRACTS = [
-    ("Stage", r"intern(ship)?|trainee(ship)?|apprentice(ship)?|placement"),
-    ("Temps partiel", r"part[\s-]?time"),
-    ("Contrat / freelance", r"freelance|contractor|fixed[\s-]term|temporary|contract basis|\d+[\s-]months? contract"),
-    ("Temps plein", r"full[\s-]?time|permanent"),
+    ("Stage", r"intern(ship)?|trainee(ship)?|apprentice(ship)?|placement|pràctiques|prácticas|becari[oa]?"),
+    ("Temps partiel", r"part[\s-]?time|mitja jornada|media jornada|temps partiel"),
+    ("Contrat / freelance", r"freelance|contractor|fixed[\s-]term|temporary|contract basis|\d+[\s-]months? contract"
+                            r"|contracte temporal|contrato temporal|de temporada"),
+    ("Temps plein", r"full[\s-]?time|permanent|jornada completa|contracte fixe|contrato indefinido|temps plein"),
 ]
 _WORK_MODES = [
-    ("Hybride", r"hybrid"),
+    ("Hybride", r"hybrid|híbrid[oa]?"),
     ("Télétravail", r"fully remote|100% remote|remote[\s-](position|role|job|first|only)|work from home|wfh"
-                    r"|remote working is possible"),
-    ("Sur place", r"on[\s-]?site|office[\s-]based|in the office|from the office|in-office"),
+                    r"|remote working is possible|teletreball|teletrabajo|100% en remot"),
+    ("Sur place", r"on[\s-]?site|office[\s-]based|in the office|from the office|in-office|presencial"),
 ]
 
 

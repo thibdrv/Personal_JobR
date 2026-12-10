@@ -1,5 +1,5 @@
 """Every job site the app can read, by the name used in settings.json."""
-from . import cyprus_sites, eures, international, remote_boards, usa_sites
+from . import andorra, cyprus_sites, eures, international, remote_boards, usa_sites
 from .companies import company_jobs
 
 SOURCES = {
@@ -20,6 +20,10 @@ SOURCES = {
     "cryptojobslist": remote_boards.cryptojobslist,
     "jobgether": remote_boards.jobgether,
     "getit": usa_sites.getit,
+    "treballandorra": andorra.treballandorra,
+    "workableandorra": andorra.workable_andorra,
+    "andorratools": andorra.andorratools,
+    "turijobs": andorra.turijobs,
 }
 
 # Sites read in full (by category, not by search): called once per run, each offer's search is its category there.
@@ -42,4 +46,8 @@ REMOTE_SOURCES = {"remotive", "remoteok", "jobicy", "weworkremotely", "himalayas
 # as "Atlanta, Georgia" is not the country.
 US_SOURCES = {"getit"}
 
-__all__ = ["SOURCES", "BROWSE_SOURCES", "COMPANY_SOURCE", "REMOTE_SOURCES", "US_SOURCES", "company_jobs"]
+# Sites in Andorra: their offers are there, so the cities you chose (in Cyprus) don't apply to them.
+ANDORRA_SOURCES = {"treballandorra", "workableandorra", "andorratools", "turijobs"}
+
+__all__ = ["SOURCES", "BROWSE_SOURCES", "COMPANY_SOURCE", "REMOTE_SOURCES", "US_SOURCES", "ANDORRA_SOURCES",
+           "company_jobs"]

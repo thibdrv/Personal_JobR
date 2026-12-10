@@ -19,9 +19,10 @@ SETTINGS = Settings(max_pages=1, max_age_days=31, remote_locations=app_settings.
                     careerfinders_categories=[("Customer Services", "CUSTOM")],
                     cities=app_settings.DEFAULTS["cities"])
 # A search that always has offers on each site
-SEARCHES = {"ergodotisi": "sales", "cyprusjobs": "sales", "cypruswork": "sales", "fxcareer": "sales",
+SEARCHES = {"ergodotisi": "sales", "cyprusjobs": "sales", "cypruswork": "sales", "fxcareer": "",
             "kariera": "sales", "eures": "sales", "workable": "sales", "djinni": "sales", "himalayas": "sales",
-            "jobgether": "sales", "getit": "sales"}
+            "jobgether": "sales", "getit": "sales", "treballandorra": "", "workableandorra": "",
+            "andorratools": "", "turijobs": ""}  # few offers there: all
 # Boards that give their whole list at once: the list must not be empty (a search in it may well be)
 FEEDS = {"remoteok": remote_boards._load_remoteok, "jobicy": remote_boards._load_jobicy,
          "remotive": remote_boards._load_remotive, "weworkremotely": remote_boards._load_weworkremotely,
@@ -61,8 +62,8 @@ class Sites(unittest.TestCase):
             with self.subTest(site=site):
                 self.assert_offers(BROWSE_SOURCES[site](new_session(), SETTINGS), site)
         # Relocate.me rarely has an offer in Cyprus: check that its list of offers is still readable
-        html = fetch(new_session(), "https://relocate.me/search", {"page": 1})
-        self.assertIn("job__title", html, "relocate: the list of offers changed its layout")
+        html = fetch(new_session(), "https://relocate.me/international-jobs", {"page": 1})
+        self.assertIn("job-card__title", html, "relocate: the list of offers changed its layout")
 
     def test_followed_companies(self):
         for company in COMPANIES:

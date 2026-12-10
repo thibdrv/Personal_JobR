@@ -50,6 +50,9 @@ class Settings:
 # Links that count a paid click each time they are opened (get.it): only a person opens them, never the app.
 # They also carry a different token at each search, which is kept: without it the link no longer opens.
 CLICK_LINKS = ("click.get.it",)
+# Job boards whose terms forbid programs, reached through a site that lists their offers (AndorraTools): only a
+# person opens their pages, never the app (no description read, no online check).
+NO_ROBOT_SITES = ("buscofeina.ad", "enxampa.ad", "andorrawork.com", "laplaca.ad")
 
 
 # What says a job is remote without saying where: "Remote", "Fully remote", "Anywhere", "Remote roles"
@@ -75,6 +78,12 @@ def remote_open_to_you(location: str, allowed: list[str], us_remote: bool, count
 
 def is_click_link(url: str) -> bool:
     return urlsplit(url).netloc.lower() in CLICK_LINKS
+
+
+def opened_by_person_only(url: str) -> bool:
+    """True for the links the app never opens itself: paid clicks (get.it), and boards that forbid programs."""
+    host = urlsplit(url).netloc.lower()
+    return is_click_link(url) or any(host == site or host.endswith("." + site) for site in NO_ROBOT_SITES)
 
 
 def new_session() -> requests.Session:
@@ -110,6 +119,10 @@ def fetch(session: requests.Session, url: str, params: dict | None = None,
                 except UnicodeDecodeError:
                     pass
             return response.text
+        if response.headers.get("cf-mitigated") == "challenge" or (
+                response.status_code in (403, 503) and "Just a moment" in response.text[:3000]):
+            # Cloudflare's "are you human" page: the site now keeps programs out, trying again won't help
+            raise RuntimeError(f"{urlsplit(url).netloc} : anti-robot check (Cloudflare)")
         error = f"HTTP {response.status_code}"
         if response.status_code in (429, 999):  # "too many requests": the site needs a real break
             time.sleep(30 * (attempt + 1))
@@ -172,8 +185,8 @@ def check_online(session: requests.Session, url: str) -> bool | None:
     """True while the offer is still published, False once removed or closed, None when the site can't tell."""
     from bs4 import BeautifulSoup
 
-    if is_click_link(url):
-        return None  # opening it would be billed to the employer as a click
+    if opened_by_person_only(url):
+        return None  # a paid click for the employer, or a site that forbids programs
     time.sleep(random.uniform(1.0, 2.0))
     try:
         response = session.get(url, timeout=25)

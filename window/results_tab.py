@@ -4,6 +4,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import unicodedata
 import webbrowser
 from tkinter import messagebox, simpledialog, ttk
 
@@ -12,8 +13,10 @@ import settings as app_settings
 import zones
 from i18n import _, to_french, value
 from window import memory
+from window.cell_badges import COLUMNS as BADGE_COLUMNS
+from window.cell_badges import SCORE_COLORS, CellBadges, badge_colors, reference_score, score_level
 from window.common import (ALL, CATEGORY_DOTS, EXCEL_FILE, EXPIRED, KEY, MENU_KEY, NO_STATUS, NOT_STATED,
-                           STATUS_COLORS, STATUSES, TABLE_COLUMNS, TITLE, TRANSLATED_COLUMNS, marker)
+                           STATUS_COLORS, STATUSES, TABLE_COLUMNS, TITLE, TRANSLATED_COLUMNS, Tooltip, marker)
 from window.offer_text import format_description, heading_lines, salary_comparison
 from window.stats_view import StatsView
 
@@ -26,8 +29,15 @@ BADGES = {"light": {"plain": ("#ecebe6", "#2b2b2b"), "new": ("#fff1a8", "#4d3f00
 US_LINE = {"light": ("#b42318", "#8a5300"), "dark": ("#ff8a80", "#ffcc80")}
 
 # The filters under the search box: column, name shown, width of the list
-FILTERED_COLUMNS = (("Zone", "Zone", 13), ("Site", "Site", 11), ("Mode de travail", "Mode", 9),
-                    ("Contrat", "Contrat", 11))
+FILTERED_COLUMNS = (("Zone", "Zone", 13), ("Ville", "Ville", 16), ("Expérience", "Expérience", 10),
+                    ("Site", "Site", 11), ("Mode de travail", "Mode", 9), ("Contrat", "Contrat", 11))
+UNSTATED = "non précisé"  # what jobs.xlsx holds when an offer gives no experience: the same as nothing
+# The places of the City filter: one name for the ways the sites write the same place
+PLACE_NAMES = {"larnaka": "Larnaca", "lemesos": "Limassol", "lefkosia": "Nicosia", "pafos": "Paphos",
+               "usa": "United States", "u.s.": "United States", "us": "United States", "us only": "United States",
+               "uk": "United Kingdom", "eu": "European Union", "anywhere": "Worldwide",
+               "anywhere in the world": "Worldwide"}
+CYPRUS_CITIES = {"Limassol", "Nicosia", "Larnaca", "Paphos", "Famagusta", "Ayia Napa", "Paralimni", "Kyrenia"}
 UNDO_STEPS = 20  # changes of status or note that Ctrl+Z (Cmd+Z on a Mac) can take back
 
 
@@ -35,6 +45,78 @@ def app_module_started() -> float:
     """When the app started (app.STARTED); now if it was started another way (the tests)."""
     main = sys.modules.get("app") or sys.modules.get("__main__")
     return getattr(main, "STARTED", time.monotonic())
+
+
+def places(city: str) -> list[str]:
+    """The places a City cell names, each once: "Nicosia, Limassol, Cyprus" -> Nicosia, Limassol, Cyprus.
+    "(Full Remote)" and the like go, and the other spellings of a place take one name (Larnaka -> Larnaca)."""
+    found = []
+    for part in re.split(r"[,;/|]", city or ""):
+        part = re.sub(r"\s*\((?:full|hybrid)?\s*remote\)", "", part.strip(), flags=re.I).strip()
+        part = PLACE_NAMES.get(part.lower(), part)
+        if part and part not in found:
+            found.append(part)
+    # a city of Cyprus or a US state also counts for its country: "Limassol" shows with Cyprus too
+    if any(place in CYPRUS_CITIES for place in found) and "Cyprus" not in found:
+        found.append("Cyprus")
+    if any(place.endswith("(USA)") for place in found) and "United States" not in found:
+        found.append("United States")
+    return found
+
+
+def fold(text: str) -> str:
+    """Lower case, without accents: "Développeur" and "developpeur" are the same for the search."""
+    return "".join(char for char in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(char))
+
+
+def parse_search(text: str) -> tuple[list[str], list[str]]:
+    """The words of the search box (folded): those an offer must have, and those it must not have.
+    data analyst: both words; "data analyst": these two words together; -senior: without "senior"."""
+    wanted, unwanted = [], []
+    for match in re.finditer(r'(-?)"([^"]*)"?|(\S+)', text):
+        minus, phrase, word = match.groups()
+        if word is not None:
+            minus, phrase = ("-", word[1:]) if word.startswith("-") and len(word) > 1 else ("", word)
+        phrase = fold(" ".join(phrase.split()))
+        if phrase:
+            (unwanted if minus else wanted).append(phrase)
+    return wanted, unwanted
+
+
+# The letters a searched word also finds with an accent, to light them in the description
+_ACCENTED = {"a": "aàáâãäå", "c": "cç", "e": "eéèêë", "i": "iìíîï", "n": "nñ", "o": "oòóôõöø", "u": "uùúûü",
+             "y": "yýÿ"}
+
+
+def search_pattern(phrase: str) -> str:
+    """A Tk regular expression that finds a folded phrase whatever its accents and spaces: "developpeur web"
+    lights "Développeur  web"."""
+    parts = []
+    for char in phrase:
+        if char.isspace():
+            parts.append(r"\s+")
+        elif char in _ACCENTED:
+            parts.append(f"[{_ACCENTED[char]}]")
+        elif char.isalnum():
+            parts.append(char)
+        else:
+            parts.append("\\" + char)
+    return "".join(parts)
+
+
+def place_choices(cities: list[str]) -> list[str]:
+    """The places of the City filter: the most frequent first, then by name."""
+    counts: dict[str, int] = {}
+    for city in cities:
+        for place in places(city):
+            counts[place] = counts.get(place, 0) + 1
+    return sorted(counts, key=lambda place: (-counts[place], place.lower()))
+
+
+def experience_order(shown: str) -> tuple:
+    """Experience choices in a sensible order: junior, then 0+, 1+, 2+ years..."""
+    match = re.match(r"(\d+)\+", shown)
+    return (1, int(match.group(1)), shown) if match else (0, 0, shown)
 
 
 def offer_count(shown: int, total: int) -> str:
@@ -72,6 +154,8 @@ class ResultsTab:
         self.search_entry = ttk.Entry(tools, textvariable=self.filter_text, width=18)
         self.search_entry.pack(side="left", padx=(4, 6))
         self.search_entry.bind("<Escape>", lambda e: self.filter_text.set(""))
+        Tooltip(self.search_entry, _("Plusieurs mots : les offres qui ont tous ces mots.\n« \"data analyst\" » : "
+                                     "ces mots ensemble.\n« -senior » : sans ce mot.\nLes accents ne comptent pas."))
         for letter in ("f", "F"):  # Ctrl+F (Cmd+F on a Mac): to the search box
             self.root.bind(f"<{KEY}-{letter}>", lambda e: self._go_to_search())
         ttk.Checkbutton(tools, text=_("aussi dans les descriptions"), variable=self.search_descriptions,
@@ -80,19 +164,21 @@ class ResultsTab:
         self.top_count.pack(side="right")
         more = ttk.Frame(tab)
         more.pack(fill="x", pady=(0, 8))
-        self.column_filters = {}  # column -> (variable, combobox): Zone, Site, Mode de travail, Contrat
+        self.column_filters = {}  # column -> (variable, combobox): Zone, Ville, Expérience, Site, Mode, Contrat
         for column, label, width in FILTERED_COLUMNS:
             ttk.Label(more, text=_(label)).pack(side="left")
             variable = tk.StringVar(value=_(ALL))
             box = ttk.Combobox(more, textvariable=variable, state="readonly", width=width)
             box.pack(side="left", padx=(4, 8))
             self.column_filters[column] = (variable, box)
-        ttk.Checkbutton(more, text=_("Nouvelles seulement"), variable=self.only_new,
+        options = ttk.Frame(tab)
+        options.pack(fill="x", pady=(0, 8))
+        ttk.Checkbutton(options, text=_("Nouvelles seulement"), variable=self.only_new,
                         command=self._show_offers).pack(side="left")
-        ttk.Checkbutton(more, text=_("Masquer les expirées"), variable=self.hide_expired,
+        ttk.Checkbutton(options, text=_("Masquer les expirées"), variable=self.hide_expired,
                         command=self._show_offers).pack(side="left", padx=(8, 0))
-        ttk.Button(more, text=_("Tout afficher"), command=self._clear_filters).pack(side="right")
-        views_button = ttk.Menubutton(more, text=_("Vues"))
+        ttk.Button(options, text=_("Tout afficher"), command=self._clear_filters).pack(side="right")
+        views_button = ttk.Menubutton(options, text=_("Vues"))
         views_button.configure(menu=self._views_menu(views_button))
         views_button.pack(side="right", padx=(0, 8))
         for variable in (self.filter_category, self.filter_status, self.filter_text,
@@ -119,10 +205,22 @@ class ResultsTab:
                               anchor="center" if column == "Score" else "w")
         scroll_y = ttk.Scrollbar(table_box, orient="vertical", command=self.table.yview)
         scroll_x = ttk.Scrollbar(table_box, orient="horizontal", command=self.table.xview)
-        self.table.configure(yscrollcommand=scroll_y.set, xscrollcommand=scroll_x.set)
+        # the badges of Score, Zone, Contrat and Mode go over the cells: drawn again when the table scrolls
+        self.best_score = 0
+        self.badges = CellBadges(self.table, BADGE_COLUMNS, self._badge, self.open_offers)
+        self.table.configure(yscrollcommand=lambda *view: (scroll_y.set(*view), self.badges.refresh()),
+                             xscrollcommand=lambda *view: (scroll_x.set(*view), self.badges.refresh()))
         scroll_y.pack(side="right", fill="y")
         scroll_x.pack(side="bottom", fill="x")
         self.table.pack(side="left", fill="both", expand=True)
+        # shown over the table when it has no row: why, and what to do (filled by _show_empty)
+        self.empty_panel = ttk.Frame(table_box, padding=18, style="Empty.TFrame")
+        self.empty_title = ttk.Label(self.empty_panel, font="RJSection", style="Empty.TLabel")
+        self.empty_title.pack()
+        self.empty_text = ttk.Label(self.empty_panel, style="Empty.TLabel", wraplength=460, justify="center")
+        self.empty_text.pack(pady=(4, 10))
+        self.empty_buttons = ttk.Frame(self.empty_panel, style="Empty.TFrame")
+        self.empty_buttons.pack()
         self.table.bind("<Double-1>", lambda e: self.open_offers())
         self.table.bind("<Return>", lambda e: self.open_offers())
         self.table.bind("<<TreeviewSelect>>", lambda e: self._show_details())
@@ -227,6 +325,7 @@ class ResultsTab:
     def _offers_read(self, offers: list[dict], descriptions: dict[str, str], order: list[str]) -> None:
         keep = self.table.selection()
         self.offers, self.descriptions, self.lower_descriptions = offers, descriptions, {}
+        self.best_score = reference_score([offer.get("Score", "") for offer in offers])
         self.offers_version += 1
         self.category_colors = {name: CATEGORY_DOTS[index % len(CATEGORY_DOTS)] for index, name in enumerate(order)}
         categories = sorted({value(offer.get("Catégorie", "")) for offer in self.offers} - {""})
@@ -234,7 +333,11 @@ class ResultsTab:
         if self.filter_category.get() not in [_(ALL)] + categories:
             self.filter_category.set(_(ALL))
         for column, (variable, box) in self.column_filters.items():
-            found = sorted({value(offer.get(column, "")) for offer in self.offers} - {""})
+            if column == "Ville":
+                found = place_choices([offer.get("Ville", "") for offer in self.offers])
+            else:
+                found = sorted({self._filter_value(offer, column) for offer in self.offers} - {""},
+                               key=experience_order if column == "Expérience" else None)
             choices = [_(ALL), *found, _(NOT_STATED)]
             box.configure(values=choices)
             if variable.get() not in choices:
@@ -247,40 +350,54 @@ class ResultsTab:
             self.root.after_idle(lambda: self.watchdog.note(
                 f"start: {time.monotonic() - app_module_started():.1f} s until the {len(self.offers)} offers showed"))
 
-    def _visible_offers(self) -> list[int]:
-        """Positions in self.offers of the offers that pass the filters, in the chosen order."""
+    def _visible_offers(self, skip: str = "") -> list[int]:
+        """Positions in self.offers of the offers that pass the filters, in the chosen order.
+        skip: one filter left out (a key of _active_filters), to know how many offers it hides; not sorted then."""
         category, status = self.filter_category.get(), self.filter_status.get()
         statuses = {value(name): name for name in STATUSES}
-        words = self.filter_text.get().lower().split()
+        wanted, unwanted = parse_search(self.filter_text.get())
         offers = []
         for index, offer in enumerate(self.offers):
-            if category != _(ALL) and value(offer.get("Catégorie", "")) != category:
+            if skip != "category" and category != _(ALL) and value(offer.get("Catégorie", "")) != category:
                 continue
-            if status == _(NO_STATUS) and offer.get("Statut"):
+            if skip != "status" and status == _(NO_STATUS) and offer.get("Statut"):
                 continue
-            if status in statuses and offer.get("Statut") != statuses[status]:
+            if skip != "status" and status in statuses and offer.get("Statut") != statuses[status]:
                 continue
-            if self.only_new.get() and not offer.get("_new"):
+            if skip != "new" and self.only_new.get() and not offer.get("_new"):
                 continue
-            if any(variable.get() != _(ALL) and (value(offer.get(column, "")) or _(NOT_STATED)) != variable.get()
+            if any(skip != column and variable.get() != _(ALL) and not self._passes(offer, column, variable.get())
                    for column, (variable, _box) in self.column_filters.items()):
                 continue
-            if self.hide_expired.get() and offer.get("En ligne") == EXPIRED:
+            if skip != "expired" and self.hide_expired.get() and offer.get("En ligne") == EXPIRED:
                 continue
-            if words:
-                text = " ".join(str(text) for key, text in offer.items() if key != "Description").lower()
+            if skip != "text" and (wanted or unwanted):
+                text = fold(" ".join(str(text) for key, text in offer.items() if key != "Description"))
                 if self.search_descriptions.get():
                     text += " " + self._lower_description(offer)
-                if not all(word in text for word in words):
+                if not all(word in text for word in wanted) or any(word in text for word in unwanted):
                     continue
             offers.append(index)
         column, descending = self.sort
-        if column:
+        if column and not skip:
             def key(index):
                 text = self.offers[index].get(column, "")
                 return (0, int(text), "") if column == "Score" and str(text).isdigit() else (1, 0, str(text).lower())
             offers.sort(key=key, reverse=descending)
         return offers
+
+    @staticmethod
+    def _filter_value(offer: dict, column: str) -> str:
+        """What a column filter compares, in the language shown; "" when the offer doesn't say."""
+        text = offer.get(column, "")
+        return "" if not text or text == UNSTATED else value(text)
+
+    def _passes(self, offer: dict, column: str, chosen: str) -> bool:
+        """Whether an offer passes the filter of a column set to chosen (not "Toutes")."""
+        if column == "Ville":
+            found = places(offer.get("Ville", ""))
+            return chosen in found if found else chosen == _(NOT_STATED)
+        return (self._filter_value(offer, column) or _(NOT_STATED)) == chosen
 
     def _row(self, offer: dict) -> dict:
         """What a table row shows for an offer: colours (tags), dot and badge, the columns."""
@@ -292,7 +409,20 @@ class ResultsTab:
                  for column in TABLE_COLUMNS]
         if offer.get("Republiée"):  # published again after it was gone
             shown[list(TABLE_COLUMNS).index("Titre")] = "↻ " + str(shown[list(TABLE_COLUMNS).index("Titre")])
+        for column in BADGE_COLUMNS:  # shown by their badge, over the cell
+            shown[list(TABLE_COLUMNS).index(column)] = ""
         return {"tags": tags, "image": self._marker(offer), "values": shown}
+
+    def _badge(self, iid: str, column: str) -> tuple[str, str, str] | None:
+        """(text, background, foreground) of the badge of an offer in a column; None for an empty cell."""
+        offer = self.offers[int(iid)]
+        dark = self.theme == "dark"
+        if column == "Score":
+            level = score_level(offer.get("Score", ""), self.best_score)
+            return (str(offer["Score"]), *SCORE_COLORS[level][dark]) if level else None
+        text = offer.get(column, "")
+        colors = badge_colors(column, text, dark)
+        return (value(text), *colors) if colors else None
 
     def _update_rows(self, indexes: list[int]) -> None:
         """After a status or note change: only these rows are drawn again, the 300 others stay.
@@ -307,6 +437,7 @@ class ResultsTab:
         for index in indexes:
             if self.table.exists(str(index)):
                 self.table.item(str(index), **self._row(self.offers[index]))
+        self.badges.refresh()
         self._show_details()
 
     def _show_offers(self) -> None:
@@ -318,26 +449,35 @@ class ResultsTab:
         self.count_label.configure(text=_("{shown} / {total} offres").format(shown=len(visible), total=len(self.offers))
                                    + (" · " + _("{count} nouvelles").format(count=new) if new else ""))
         self.top_count.configure(text=offer_count(len(visible), len(self.offers)))
+        self.badges.refresh()
         self._show_details()
         self._show_chips()
+        self._show_empty(len(visible))
+
+    def _active_filters(self) -> list[tuple[str, str, object]]:
+        """The filters on: (key for _visible_offers' skip, its name shown, what takes it away)."""
+        filters = []
+        if self.filter_category.get() != _(ALL):
+            filters.append(("category", f"{_('Catégorie')} : {self.filter_category.get()}",
+                            lambda: self.filter_category.set(_(ALL))))
+        if self.filter_status.get() != _(ALL):
+            filters.append(("status", f"{_('Statut')} : {self.filter_status.get()}",
+                            lambda: self.filter_status.set(_(ALL))))
+        if self.filter_text.get().strip():
+            filters.append(("text", f"« {self.filter_text.get().strip()} »", lambda: self.filter_text.set("")))
+        for column, label, _width in FILTERED_COLUMNS:
+            variable = self.column_filters[column][0]
+            if variable.get() != _(ALL):
+                filters.append((column, f"{_(label)} : {variable.get()}", lambda v=variable: v.set(_(ALL))))
+        if self.only_new.get():
+            filters.append(("new", _("Nouvelles seulement"), lambda: (self.only_new.set(False), self._show_offers())))
+        return filters
 
     def _show_chips(self) -> None:
         """One label per filter on ("Site : Djinni  ✕"): a click on it takes that filter away."""
         for child in self.chips.winfo_children():
             child.destroy()
-        chips = []
-        if self.filter_category.get() != _(ALL):
-            chips.append((f"{_('Catégorie')} : {self.filter_category.get()}", lambda: self.filter_category.set(_(ALL))))
-        if self.filter_status.get() != _(ALL):
-            chips.append((f"{_('Statut')} : {self.filter_status.get()}", lambda: self.filter_status.set(_(ALL))))
-        if self.filter_text.get().strip():
-            chips.append((f"« {self.filter_text.get().strip()} »", lambda: self.filter_text.set("")))
-        for column, label, _width in FILTERED_COLUMNS:
-            variable = self.column_filters[column][0]
-            if variable.get() != _(ALL):
-                chips.append((f"{_(label)} : {variable.get()}", lambda v=variable: v.set(_(ALL))))
-        if self.only_new.get():
-            chips.append((_("Nouvelles seulement"), lambda: (self.only_new.set(False), self._show_offers())))
+        chips = [(text, clear) for _key, text, clear in self._active_filters()]
         if not self.hide_expired.get():
             chips.append((_("Expirées affichées"), lambda: (self.hide_expired.set(True), self._show_offers())))
         if not chips:
@@ -347,6 +487,48 @@ class ResultsTab:
             ttk.Button(self.chips, text=f"{text}  ✕", style="Chip.TButton",
                        command=lambda c=clear: self.root.after_idle(c)).pack(side="left", padx=(0, 6))
         self.chips.pack(fill="x", pady=(0, 6), before=self.results_panes)
+
+    def _show_empty(self, shown: int) -> None:
+        """Over an empty table, a message: no offer yet (go and search), or what hides them all and the filter
+        to take away to see the most."""
+        if shown or not self.ready or self.loaded != self.loads:
+            self.empty_panel.place_forget()
+            return
+        for child in self.empty_buttons.winfo_children():
+            child.destroy()
+        buttons = []
+        if not self.offers:
+            title = _("Aucune offre pour l'instant")
+            text = _("Lance une recherche : les offres qui te correspondent s'afficheront ici, et dans "
+                     "results/jobs.xlsx.")
+            buttons.append((_("Aller à l'onglet Recherche"), lambda: self.notebook.select(self.search_tab), True))
+        else:
+            filters = self._active_filters()
+            hidden_expired = sum(1 for offer in self.offers if offer.get("En ligne") == EXPIRED)
+            title = _("Aucune offre avec ces filtres")
+            if not filters and self.hide_expired.get() and hidden_expired:
+                text = _("Tes {count} offres sont expirées, et les expirées sont masquées.").format(count=hidden_expired)
+                buttons.append((_("Afficher les expirées"),
+                                lambda: (self.hide_expired.set(False), self._show_offers()), True))
+            else:
+                text = _("Les {count} offres sont cachées par les filtres.").format(count=len(self.offers))
+                # the filter that, taken away alone, shows the most offers
+                counts = [(len(self._visible_offers(skip=key)), name, clear) for key, name, clear in filters]
+                best = max(counts, key=lambda item: item[0], default=None)
+                if best and best[0]:
+                    text += " " + _("Sans « {filter} », il y en aurait {count}.").format(filter=best[1], count=best[0])
+                    buttons.append((_("Retirer « {filter} »").format(filter=best[1]), best[2], True))
+                if self.filter_text.get().strip() and not self.search_descriptions.get():
+                    buttons.append((_("Chercher aussi dans les descriptions"),
+                                    lambda: (self.search_descriptions.set(True), self._show_offers()), False))
+                buttons.append((_("Tout afficher"), self._clear_filters, False))
+        self.empty_title.configure(text=title)
+        self.empty_text.configure(text=text)
+        for label, command, main in buttons:  # done once the click is over: the panel may go away with it
+            ttk.Button(self.empty_buttons, text=label, style="Accent.TButton" if main else "TButton",
+                       command=lambda c=command: self.root.after_idle(c)).pack(side="left", padx=4)
+        self.empty_panel.place(relx=0.5, rely=0.45, anchor="center")
+        self.empty_panel.lift()
 
     def _clear_filters(self) -> None:
         for variable in (self.filter_category, self.filter_status,
@@ -586,21 +768,23 @@ class ResultsTab:
             self.toast(_("{count} lien(s) copié(s).").format(count=len(links)))
 
     def _highlight_search(self) -> None:
-        """Marks the searched words in the description shown."""
-        for word in self.filter_text.get().split():
+        """Marks the searched words in the description shown, with or without their accents."""
+        length = tk.IntVar()
+        for phrase in parse_search(self.filter_text.get())[0]:
             start = "1.0"
-            while len(word) > 1:
-                start = self.description.search(word, start, stopindex="end", nocase=True)
-                if not start:
+            while len(phrase) > 1:
+                start = self.description.search(search_pattern(phrase), start, stopindex="end", nocase=True,
+                                                regexp=True, count=length)
+                if not start or not length.get():
                     break
-                end = f"{start}+{len(word)}c"
+                end = f"{start}+{length.get()}c"
                 self.description.tag_add("match", start, end)
                 start = end
 
     def _lower_description(self, offer: dict) -> str:
         link = offer.get("Lien", "")
         if link not in self.lower_descriptions:
-            self.lower_descriptions[link] = (offer.get("Description") or self.descriptions.get(link, "")).lower()
+            self.lower_descriptions[link] = fold(offer.get("Description") or self.descriptions.get(link, ""))
         return self.lower_descriptions[link]
 
     def _marker(self, offer: dict) -> tk.PhotoImage:
@@ -724,8 +908,11 @@ class ResultsTab:
 
         def read() -> None:
             import results_file
-            from sources.common import new_session, page_text
+            from sources.common import is_click_link, new_session, opened_by_person_only, page_text
             try:
+                if opened_by_person_only(link) and not is_click_link(link):  # a person opening a paid click is fine
+                    raise RuntimeError(_("ce site interdit aux programmes de lire ses pages, ouvre l'offre dans le "
+                                         "navigateur"))
                 text, ok = page_text(new_session(), link), True
             except Exception as exc:
                 text, ok = _("La page de l'offre n'a pas pu être lue ({error}).").format(error=exc), False

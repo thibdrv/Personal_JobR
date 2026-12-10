@@ -133,6 +133,14 @@ def main() -> None:
         step(f"tab {app.notebook.tab(index, 'text')}", lambda i=index: app.notebook.select(i))
     if not any(isinstance(child, tk.Widget) for child in app.notebook.nametowidget(app.notebook.select()).winfo_children()):
         problems.append("the Information tab is empty")
+    # the Sites tab: a site named in the summary at the top is found in the tab, its line flashing
+    app.notebook.select(app.sites_tab_id)
+    root.update()
+    step("going to a site of the summary", lambda: app.go_to_site("eures"))
+    if str(app.site_health_labels["eures"][0].cget("background")) == "":
+        problems.append("going to a site does not make its line flash")
+    if not all(label.bind("<Button-1>") for label in app.health_summary.values()):
+        problems.append("the counts at the top of the Sites tab can't be clicked")
     app.notebook.select(1)
     step("hovering the charts", lambda: hover_charts(app))
 
@@ -169,7 +177,7 @@ def main() -> None:
     app.notebook.select(0)
     first = app.table.get_children()[0]
     app.table.selection_set(first)
-    app.table.focus_set()
+    app.table.focus_force()  # the keys go to the window that has the focus: take it even if another app has it
     root.update()
     for key, status in (("2", "Postulé"), ("Delete", "Pas intéressé"), ("0", "")):
         app.table.event_generate(f"<Key-{key}>" if len(key) == 1 else f"<{key}>")
@@ -213,6 +221,26 @@ def main() -> None:
         problems.append("the toast message does not show")
     if not any(app.table.item(iid, "values")[1].startswith("↻ ") for iid in app.table.get_children()):
         problems.append("the republished offer has no ↻ before its title")
+
+    # the badges over the cells, and the message of an empty table
+    app._clear_filters()
+    for _round in range(10):
+        root.update()
+    if not any(label.winfo_manager() == "place" for label in app.badges.labels):  # placed, seen or not
+        problems.append("no badge over the cells of the table")
+    if app.empty_panel.winfo_manager():
+        problems.append("the empty-table message shows over a full table")
+    app.filter_text.set("nothing-has-these-words")
+    for _round in range(10):
+        root.update()
+    if not app.empty_panel.winfo_manager() or not app.empty_buttons.winfo_children():
+        problems.append("an empty table does not say why, with a button to see offers again")
+    else:
+        app.empty_buttons.winfo_children()[0].invoke()  # "Remove « … »"
+        for _round in range(10):
+            root.update()
+        if app.filter_text.get() or app.empty_panel.winfo_manager():
+            problems.append("the button of the empty table did not take the filter away")
 
     # the statistics report (the page; turning it into a PDF needs Edge or Chrome)
     from datetime import date

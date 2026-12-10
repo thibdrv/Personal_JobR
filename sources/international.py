@@ -10,12 +10,13 @@ from .common import Job, Settings, clean, fetch, has_word
 _WORKPLACES = {"remote": "Télétravail", "hybrid": "Hybride", "on_site": "Sur place", "onsite": "Sur place"}
 
 
-def workable(session, keyword: str, settings: Settings) -> list[Job]:
-    """Every company that recruits with Workable and has an offer in Cyprus (jobs.workable.com)."""
+def workable(session, keyword: str, settings: Settings, country: str = "Cyprus",
+             source: str = "Workable") -> list[Job]:
+    """Every company that recruits with Workable and has an offer in Cyprus (or another country) (jobs.workable.com)."""
     jobs: list[Job] = []
     token = None
     for _ in range(settings.max_pages):
-        params = {"location": "Cyprus", "query": keyword}
+        params = {"location": country, "query": keyword}
         if token:
             params["pageToken"] = token
         data = fetch(session, "https://jobs.workable.com/api/v1/jobs", params, as_json=True)
@@ -23,7 +24,7 @@ def workable(session, keyword: str, settings: Settings) -> list[Job]:
             place = item.get("location") or {}
             sections = " ".join(item.get(key) or "" for key in ("description", "requirementsSection", "benefitsSection"))
             jobs.append(Job(
-                source="Workable",
+                source=source,
                 title=clean(item.get("title")),
                 company=clean((item.get("company") or {}).get("title")),
                 location=clean(", ".join(part for part in (place.get("city"), place.get("countryName")) if part)
@@ -85,12 +86,14 @@ def djinni(session, keyword: str, settings: Settings) -> list[Job]:
 def relocate(session, settings: Settings) -> list[Job]:
     """Relocate.me (jobs with relocation help): its latest offers, all countries, keeping those in Cyprus.
 
-    Its search page is filled in by the browser, so the offers are read from its list of newest ones.
+    Its search page is filled in by the browser, so the offers are read from its list of newest ones
+    (international-jobs since December 2026, when /search began to lead there and job__title became
+    job-card__title: both are read).
     """
     jobs: list[Job] = []
     for page in range(1, 11):
-        html = fetch(session, "https://relocate.me/search", {"page": page})
-        titles = BeautifulSoup(html, "html.parser").select(".job__title a[href]")
+        html = fetch(session, "https://relocate.me/international-jobs", {"page": page})
+        titles = BeautifulSoup(html, "html.parser").select(".job-card__title a[href], .job__title a[href]")
         for link in titles:
             parts = link["href"].strip("/").split("/")  # cyprus / limassol / company / title-id
             if len(parts) != 4 or parts[0] != "cyprus":

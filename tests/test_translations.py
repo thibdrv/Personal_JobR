@@ -65,7 +65,11 @@ def values_shown_translated() -> set[str]:
             *(text for text, _color, _hover in common.SEARCH_BUTTON.values()),
             *results_file.SHEETS, *(heading for heading, _width in common.TABLE_COLUMNS.values()),
             *zones.ZONES, *zones.WARNING_BADGES, *zones.HOUR_CITIES,
-            retrieve_jobs.FOLLOWED, info_tab.USA_HEADING, info_tab.EUROPE_HEADING, results_file.ONLINE, results_file.EXPIRED, "non",
+            retrieve_jobs.FOLLOWED, info_tab.USA_HEADING, info_tab.EUROPE_HEADING, info_tab.ANDORRA_HEADING,
+            info_tab.SITES_HEADING, *(part for part, _headings in info_tab.PARTS),
+            *(heading for _part, headings in info_tab.PARTS for heading in headings),
+            *info_tab.SHORT_HEADINGS.values(),
+            results_file.ONLINE, results_file.EXPIRED, "non",
             *rejection_reasons_and_experience()}
 
 

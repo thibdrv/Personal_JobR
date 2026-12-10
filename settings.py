@@ -40,6 +40,10 @@ SITE_NAMES = {
     "jobgether": "Jobgether (télétravail ouvert à Chypre et aux pays cochés)",
     "cryptojobslist": "CryptoJobsList (crypto, web3 et fintech, en télétravail)",
     "getit": "get.it (offres aux États-Unis, en télétravail)",
+    "treballandorra": "TreballAndorra (offres sur place en Andorre, en catalan ou en espagnol)",
+    "workableandorra": "Workable Andorre (les entreprises qui recrutent en Andorre avec Workable)",
+    "andorratools": "AndorraTools (les offres des portails andorrans réunies sur une page)",
+    "turijobs": "Turijobs Andorre (hôtels et restaurants, en espagnol)",
 }
 
 # The columns of the Sites tab: each site in one of them (a test checks that none is forgotten).
@@ -51,6 +55,7 @@ SITE_GROUPS = {
     "Télétravail": ["remoteok", "jobicy", "remotive", "weworkremotely", "himalayas", "workingnomads",
                     "jobgether"],
     "États-Unis": ["getit"],
+    "Andorre": ["treballandorra", "andorratools", "turijobs", "workableandorra"],
 }
 
 # CareerFinders lists its offers by category: name shown on the site -> code in its links.

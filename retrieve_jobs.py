@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 
 import desktop
 import rates
+import requests
 import results_file
 import settings as app_settings
 from experience import (JUNIOR_WORDS, contract_type, requires_language, salary_range, salary_text, score, skills_found,
@@ -29,8 +30,9 @@ from experience import (JUNIOR_WORDS, contract_type, requires_language, salary_r
 from i18n import _, set_language
 from settings import APP_DIR, write_safely
 from zones import REMOTE_COUNTRIES
-from sources import BROWSE_SOURCES, COMPANY_SOURCE, REMOTE_SOURCES, SOURCES, US_SOURCES, company_jobs
-from sources.common import (Job, Settings, canonical_url, check_online, has_word, is_click_link, new_session,
+from sources import ANDORRA_SOURCES, BROWSE_SOURCES, COMPANY_SOURCE, REMOTE_SOURCES, SOURCES, US_SOURCES, company_jobs
+from sources.andorra import has_word_anywhere
+from sources.common import (Job, Settings, canonical_url, check_online, has_word, new_session, opened_by_person_only,
                             page_text)
 
 CACHE = APP_DIR / ".cache"
@@ -118,10 +120,14 @@ def main(argv: list[str] | None = None) -> int:
             name = futures[future]
             seconds = time.monotonic() - stage_started
             found_count = kept = errors = 0
+            first_error = ""
+            causes = set()
             for search, found in future.result():
                 if isinstance(found, Exception):  # one broken site or search must not stop the others
                     failed.append(f"{name} / {search}")
                     errors += 1
+                    first_error = first_error or error_text(found)
+                    causes.add(error_cause(found))
                     continue
                 found_count += len(found)
                 for job in found:
@@ -140,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
                                 and name not in US_SOURCES  # "Atlanta, Georgia" is not the country
                                 and any(_has_whole_word(job.location, place) for place in config["excluded_places"]))
                             or _too_old(job.posted, settings.max_age_days)
-                            or (name not in REMOTE_SOURCES
+                            or (name not in REMOTE_SOURCES and name not in ANDORRA_SOURCES
                                 and not (name == COMPANY_SOURCE and job.work_mode == "Télétravail")
                                 and not _in_area(job.location, config["cities"]))):
                         continue
@@ -157,7 +163,13 @@ def main(argv: list[str] | None = None) -> int:
             _say("  => " + _("{site} terminé en {time} : {read} offres lues, {kept} nouvelles qui correspondent").format(
                 site=name, time=_duration(seconds), read=found_count, kept=kept))
             _event("site", name, round(seconds))
-            warning = _site_warning(name, found_count, errors, len(tasks[name]), history)
+            # the worst reason first: a change of the site needs the code adapted, the others don't
+            cause = next((c for c in ("code", "blocked", "unavailable") if c in causes), "")
+            health = site_health(found_count, kept, errors, len(tasks[name]), first_error,
+                                 history["sites"].get(name, {}).get("found", 0), history["health"].get(name),
+                                 cause, source_file(name))
+            history["health"][name] = health
+            warning = _site_warning(name, health)
             if warning:
                 warnings.append(warning)
             if not errors:
@@ -247,8 +259,11 @@ def main(argv: list[str] | None = None) -> int:
     _save_history(history)
     _event("done", round(total_seconds), len(kept_jobs))
     if config["notify"]:
-        desktop.notify("Retrieve Job", _("{count} nouvelle(s) offre(s) trouvée(s)").format(count=len(kept_jobs))
-                       if kept_jobs else _("Recherche terminée : pas de nouvelle offre"))
+        message = (_("{count} nouvelle(s) offre(s) trouvée(s)").format(count=len(kept_jobs)) if kept_jobs
+                   else _("Recherche terminée : pas de nouvelle offre"))
+        if warnings:  # a site changed or blocks the app: said here too, as the search may have run alone
+            message += "\n" + _("{count} site(s) à vérifier dans l'onglet Sites").format(count=len(warnings))
+        desktop.notify("Retrieve Job", message)
     if args.open and results_file.EXCEL_FILE.exists():
         desktop.open_file(results_file.EXCEL_FILE)
     return 0
@@ -290,21 +305,81 @@ def _load_history() -> dict:
         history = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         history = {}
-    return {"sites": history.get("sites", {}), "runs": history.get("runs", [])}
+    return {"sites": history.get("sites", {}), "runs": history.get("runs", []), "health": history.get("health", {})}
 
 
 def _save_history(history: dict) -> None:
     write_safely(HISTORY_FILE, json.dumps(history, indent=1, ensure_ascii=False))
 
 
-def _site_warning(name: str, found: int, errors: int, tasks: int, history: dict) -> str:
-    """A message when a site seems broken: it never answered, or it gave nothing while it used to."""
-    if tasks and errors == tasks:
-        return _("{site} n'a répondu à aucune recherche (site en panne, ou il bloque l'application).").format(site=name)
-    if not errors and not found and history["sites"].get(name, {}).get("found", 0) > 0:
-        return _("{site} n'a renvoyé aucune offre alors qu'il en donnait la dernière fois : il a peut-être changé "
-                 "sa présentation (son code est dans le dossier sources).").format(site=name)
+def _site_warning(name: str, health: dict) -> str:
+    """A message when a site can't be read any more, and what to do: adapt its code, untick it, or wait."""
+    state, cause, error, code = health["state"], health["cause"], health["error"], health["code"]
+    if state == "changed":
+        return _("{site} n'a renvoyé aucune offre alors qu'il en donnait {count} la dernière fois : il a sans doute "
+                 "changé sa présentation, et le code qui le lit ({file}) est à adapter.").format(
+                     site=name, count=health["before"], file=code)
+    if state in ("down", "partial") and cause == "code":
+        return _("{site} a changé : le code qui le lit ({file}) est à adapter ({error}).").format(
+            site=name, file=code, error=error)
+    if state == "down" and cause == "blocked":
+        return _("{site} refuse maintenant les programmes ({error}) : on ne peut plus le lire. Décoche-le dans "
+                 "l'onglet Sites.").format(site=name, error=error)
+    if state == "down":
+        return _("{site} n'a pas répondu (site en panne ou trop lent) : sans doute passager, rien à corriger. "
+                 "Si cela dure plusieurs jours, décoche-le.").format(site=name)
     return ""
+
+
+def error_cause(error: Exception) -> str:
+    """Why a search on a site failed:
+    - "blocked": it refuses programs now (HTTP 401, 403, 429, an anti-robot check): it can't be read any more;
+    - "unavailable": down, too slow or unreachable: worth trying again later, nothing to change;
+    - "code": it answered, but not as its code expects (an address gone, a page or a list laid out differently):
+      the site changed, its code in sources/ must follow."""
+    text = str(error)
+    if re.search(r"HTTP (?:401|403|429|999)\b|anti-robot|captcha", text, re.IGNORECASE):
+        return "blocked"
+    if isinstance(error, ValueError):  # not the JSON or the page expected (requests' JSON error is one too)
+        return "code"
+    if isinstance(error, requests.RequestException) or re.search(
+            r"HTTP 5\d\d\b|timed? ?out|Max retries|Connection|NameResolution|did not answer \((?!HTTP)", text,
+            re.IGNORECASE):
+        return "unavailable"
+    return "code"
+
+
+def error_text(error: Exception) -> str:
+    """The error in a line: "did not answer (HTTP 403)", or its kind for a fault in the code ("KeyError: 'jobs'")."""
+    if isinstance(error, (RuntimeError, requests.RequestException)):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
+
+
+def source_file(name: str) -> str:
+    """The file of the code that reads a site: "sources/cyprus_sites.py"."""
+    function = SOURCES.get(name) or BROWSE_SOURCES.get(name) or (company_jobs if name == COMPANY_SOURCE else None)
+    return function.__module__.replace(".", "/") + ".py" if function else ""
+
+
+def site_health(found: int, kept: int, errors: int, tasks: int, error: str, before: int,
+                previous: dict | None, cause: str = "", code: str = "") -> dict:
+    """How a site did in this search, for the Sites tab (window/site_health.py explains the states).
+    before: the offers it gave at its last search without error; previous: its record of the last search;
+    cause: why its searches failed (error_cause); code: the file that reads it."""
+    if tasks and errors == tasks:
+        state = "down"
+    elif errors:
+        state = "partial"
+    elif found:
+        state = "ok"
+    else:
+        state = "changed" if before > 0 else "empty"
+    now = datetime.now().isoformat(timespec="minutes")
+    return {"date": now, "state": state, "found": found, "kept": kept, "errors": errors, "tasks": tasks,
+            "before": before, "error": error[:300], "cause": cause if errors else "", "code": code,
+            # the last search where it worked, to say since when it is down
+            "last_ok": now if state in ("ok", "empty", "changed") else (previous or {}).get("last_ok", "")}
 
 
 # ---- stage 1: searching ----
@@ -384,9 +459,10 @@ def _check_still_online(rows: list[dict]) -> tuple[int, dict[str, str]]:
 
 
 def _category(title: str, categories: dict[str, list[str]]) -> str:
-    """The first category with a word in the title, or "" when none fits."""
+    """The first category with a word in the title, or "" when none fits. The word may also be in Catalan,
+    Spanish or French ("Comercial" for sales: Andorran offers)."""
     return next((name for name, words in categories.items()
-                 if any(has_word(title, word) for word in words)), "")
+                 if any(has_word_anywhere(title, word) for word in words)), "")
 
 
 def _has_whole_word(text: str, word: str) -> bool:
@@ -463,7 +539,7 @@ def _read_offers(jobs: list[Job], filters: Filters, progress: _Progress) -> list
 
 def _rejection(session, job: Job, filters: Filters) -> str:
     """Reads the posting and fills in its details: why it is dropped ("langue", "salaire"...), or "" to keep it."""
-    if not job.description and not is_click_link(job.url):
+    if not job.description and not opened_by_person_only(job.url):
         try:
             job.description = page_text(session, job.url)
         except Exception:
@@ -493,6 +569,8 @@ def _rejection(session, job: Job, filters: Filters) -> str:
         job.experience = "junior"
         return ""
     years = years_required(job.description)
+    if years is None and re.fullmatch(r"\d+\+ ans", job.experience):  # said by the site (Turijobs' "Exp: 2 años")
+        years = int(job.experience.split("+")[0])
     job.experience = "non précisé" if years is None else f"{years}+ ans"
     return "expérience" if years is not None and years > filters.max_years else ""
 

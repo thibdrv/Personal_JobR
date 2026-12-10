@@ -71,7 +71,9 @@ SITE_SOURCES = {"ergodotisi": "Ergodotisi", "cyprusjobs": "CyprusJobs", "cyprusw
                 "djinni": "Djinni", "relocate": "Relocate.me", "eurotechjobs": "EuroTechJobs", "careerfinders": "CareerFinders",
                 "emeraldzebra": "EmeraldZebra", "remoteok": "RemoteOK", "jobicy": "Jobicy", "remotive": "Remotive",
                 "weworkremotely": "WeWorkRemotely", "himalayas": "Himalayas", "workingnomads": "WorkingNomads",
-                "cryptojobslist": "CryptoJobsList", "jobgether": "Jobgether", "getit": "get.it"}
+                "cryptojobslist": "CryptoJobsList", "jobgether": "Jobgether", "getit": "get.it",
+                "treballandorra": "TreballAndorra", "workableandorra": "Workable Andorra",
+                "andorratools": "AndorraTools", "turijobs": "Turijobs"}
 EXPERIENCE_BANDS = ["0–1 an", "2 ans", "3 ans et plus", "non précisé"]
 MAIN_CITIES = ["Limassol", "Nicosia", "Larnaca"]  # the summary under the offers per week
 FEW = 3  # a median on fewer offers than this is shown faint: an indication, not a rule
@@ -196,7 +198,8 @@ def is_company_name(name: str) -> bool:
 def site_key(site: str) -> str:
     """The settings key of the site an offer comes from ("Relocate.me" -> "relocate"); "companies" for the rest."""
     plain = re.sub(r"[^a-z0-9]", "", site.lower())
-    return next((key for key in SITE_SOURCES if plain.startswith(key)), "companies")
+    # the longest name first: "Workable Andorra" is not "Workable"
+    return next((key for key in sorted(SITE_SOURCES, key=len, reverse=True) if plain.startswith(key)), "companies")
 
 
 def site_rows(period_offers: list[dict], all_offers: list[dict], history_sites: dict,

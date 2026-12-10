@@ -4,8 +4,9 @@ from tkinter import messagebox, ttk
 
 import settings as app_settings
 from i18n import _, value
-from window.common import TITLE, join_list, split_list
-from window.info_tab import EUROPE_HEADING, USA_HEADING
+from window import site_health
+from window.common import HISTORY_FILE, TITLE, Tooltip, join_list, split_list
+from window.info_tab import ANDORRA_HEADING, EUROPE_HEADING, USA_HEADING
 from zones import REMOTE_COUNTRIES
 
 
@@ -25,8 +26,13 @@ class SettingsTabs:
         self.contract_vars = {name: tk.BooleanVar() for name in app_settings.CONTRACTS}
         self.mode_vars = {name: tk.BooleanVar() for name in app_settings.WORK_MODES}
         self.site_vars = {name: tk.BooleanVar() for name in app_settings.SITE_NAMES}
+        self.site_health_labels: dict[str, tuple[ttk.Label, Tooltip]] = {}  # once the Sites tab is open
+        self.health_summary: dict[str, ttk.Label] = {}
+        self.site_checks: dict[str, ttk.Checkbutton] = {}  # to go to a site named in the summary
+        self.health_records: dict[str, dict] = {}
+        self.health_groups: dict[str, list[str]] = {}
         self.us_remote = tk.BooleanVar()
-        self.country_vars = {code: tk.BooleanVar() for code in REMOTE_COUNTRIES}  # France, UK
+        self.country_vars = {code: tk.BooleanVar() for code in REMOTE_COUNTRIES}  # France, UK, Andorra
         self.careerfinders_vars = {name: tk.BooleanVar() for name in app_settings.CAREERFINDERS_CATEGORIES}
         self.type_data: list[dict] = []  # the job types while their tab hasn't been opened
         self.type_rows: list[dict] = []  # their widgets, once it has
@@ -99,7 +105,22 @@ class SettingsTabs:
         ])
 
     def _build_sites(self, tab: ttk.Frame) -> None:
-        ttk.Label(tab, text=_("Sites à interroger :"), font="RJSection").pack(anchor="w", pady=(0, 4))
+        # the tab may be built again (theme, text size)
+        self.site_health_labels, self.health_summary, self.site_checks = {}, {}, {}
+        self.sites_inner = tab
+        top = self.health_top = ttk.Frame(tab)
+        top.pack(fill="x", pady=(0, 4))
+        ttk.Label(top, text=_("Sites à interroger :"), font="RJSection").pack(side="left")
+        # the health of the sites at the last search: how many are fine, to fix, blocked, down (details under each
+        # site); a click on a count lists its sites
+        for key in ("down", "blocked", "fix", "ok"):
+            label = self.health_summary[key] = ttk.Label(top, cursor="hand2")
+            label.pack(side="right", padx=(12, 0))
+            label.bind("<Button-1>", lambda event, k=key: self.health_menu(k, event.widget))
+            Tooltip(label, _("Clique pour voir ces sites."))
+        ttk.Label(top, text=_("À la dernière recherche :"), style="Hint.TLabel").pack(side="right")
+        # under it, the sites that can't be read any more, by name (filled in by refresh_site_health)
+        self.health_names = ttk.Frame(tab)
         columns = ttk.Frame(tab)
         columns.pack(anchor="w", fill="x")
         for column, (group, names) in enumerate(app_settings.SITE_GROUPS.items()):
@@ -110,11 +131,16 @@ class SettingsTabs:
             for name in names:
                 # "Djinni (tech : Chypre et télétravail…)": the name ticked, what it holds written under it
                 site, _sep, about = _(app_settings.SITE_NAMES[name]).partition(" (")
-                ttk.Checkbutton(sites, text=site, variable=self.site_vars[name], style="Site.TCheckbutton").pack(
-                    anchor="w", pady=(4, 0))
+                check = self.site_checks[name] = ttk.Checkbutton(sites, text=site, variable=self.site_vars[name],
+                                                                 style="Site.TCheckbutton")
+                check.pack(anchor="w", pady=(4, 0))
                 if about:
                     hints.append(ttk.Label(sites, text=about.removesuffix(")"), style="Hint.TLabel", wraplength=170))
                     hints[-1].pack(anchor="w", padx=(22, 0))
+                health = ttk.Label(sites, style="Hint.TLabel", wraplength=170)  # "● 12 offres lues · hier"
+                health.pack(anchor="w", padx=(22, 0))
+                hints.append(health)
+                self.site_health_labels[name] = (health, Tooltip(health))
             if group == "Télétravail":
                 ttk.Separator(sites).pack(fill="x", pady=(10, 6))
                 for code, text in (("france", _("Télétravail réservé à la France")),
@@ -129,6 +155,19 @@ class SettingsTabs:
                                  foreground="#4a90e8" if self.theme == "dark" else "#1f6fd1", wraplength=170)
                 link.pack(anchor="w", pady=(8, 0))
                 link.bind("<Button-1>", lambda event: self.show_info(EUROPE_HEADING))
+                hints.append(link)
+            if group == "Andorre":
+                ttk.Separator(sites).pack(fill="x", pady=(10, 6))
+                ttk.Checkbutton(sites, text=_("Télétravail réservé à l'Andorre"), variable=self.country_vars["andorra"],
+                                style="Site.TCheckbutton").pack(anchor="w")
+                hints.append(ttk.Label(sites, style="Hint.TLabel", wraplength=170, text=_(
+                    "Gardé aussi sur Himalayas, Jobgether et les sites de télétravail : « Remote - Andorra ». Il faut "
+                    "un permis de travail pour vivre en Andorre.")))
+                hints[-1].pack(anchor="w", padx=(22, 0))
+                link = ttk.Label(sites, text=_("Ce qu'il faut pour travailler en Andorre →"), cursor="hand2",
+                                 foreground="#4a90e8" if self.theme == "dark" else "#1f6fd1", wraplength=170)
+                link.pack(anchor="w", pady=(8, 0))
+                link.bind("<Button-1>", lambda event: self.show_info(ANDORRA_HEADING))
                 hints.append(link)
             if group == "États-Unis":
                 ttk.Separator(sites).pack(fill="x", pady=(10, 6))
@@ -146,6 +185,7 @@ class SettingsTabs:
             # names and hints wrap to the width of their column, whatever the size of the window and of the text
             # (the columns all have the same width: one width for every name)
             sites.bind("<Configure>", lambda event, labels=hints: self._wrap_sites(event.width, labels))
+        self.refresh_site_health()
         box = ttk.LabelFrame(tab, text=_("Catégories lues sur CareerFinders (toutes leurs offres sont prises, "
                                          "puis passent par les mêmes filtres)"), padding=8)
         box.pack(anchor="w", fill="x", pady=(12, 0))
@@ -153,9 +193,108 @@ class SettingsTabs:
             ttk.Checkbutton(box, text=name, variable=self.careerfinders_vars[name]).grid(
                 row=index // 4, column=index % 4, sticky="w", padx=(0, 14), pady=1)
 
+    def refresh_site_health(self) -> int:
+        """The line under each site, the counts at the top and the tab's title, from the last search
+        (.cache/history.json). Returns how many ticked sites can't be read any more: changed, or blocking the app."""
+        records = self.health_records = site_health.load(HISTORY_FILE)
+        ticked = [name for name, variable in self.site_vars.items() if variable.get()]
+        problems = sum(site_health.describe(records.get(name))[0] in site_health.PROBLEMS for name in ticked)
+        if getattr(self, "sites_tab_id", None):
+            self.notebook.tab(self.sites_tab_id, text=_("Sites") + (f"  ⚠ {problems}" if problems else ""))
+        if not self.site_health_labels or not all(label.winfo_exists() for label, _tip in
+                                                  self.site_health_labels.values()):
+            return problems  # the Sites tab hasn't been opened, or it is being built again
+        dark = self.theme == "dark"
+        for name, (label, tip) in self.site_health_labels.items():
+            verdict, line, tip.text = site_health.describe(records.get(name))
+            label.configure(text=f"● {line}", foreground=site_health.COLORS[verdict][dark])
+        groups = self.health_groups = site_health.groups(records, list(self.site_health_labels))
+        for key, text in (("ok", _("{count} en bon état")), ("fix", _("{count} à corriger")),
+                          ("blocked", _("{count} bloqué(s)")), ("down", _("{count} en panne"))):
+            shown = groups[key] or key == "ok"
+            self.health_summary[key].configure(text=f"● {text.format(count=len(groups[key]))}" if shown else "",
+                                               foreground=site_health.COLORS[key][dark])
+        self._name_unread_sites(groups, dark)
+        return problems
+
+    @staticmethod
+    def site_title(name: str) -> str:
+        """"Djinni" out of "Djinni (tech : Chypre et télétravail…)"."""
+        return _(app_settings.SITE_NAMES[name]).partition(" (")[0]
+
+    def _name_unread_sites(self, groups: dict[str, list[str]], dark: bool) -> None:
+        """Under the counts, one line a kind: "● À corriger : CyprusJobs, Jobicy · le code est à adapter".
+        A name goes to its site in the tab; past SHOWN names, "et 4 autre(s)" lists them all. Nothing when every
+        site was read."""
+        shown = 6
+        for child in self.health_names.winfo_children():
+            child.destroy()
+        rows = [(key, title, todo) for key, title, todo in (
+            ("fix", _("À corriger :"), _("le site a changé, le code qui le lit est à adapter")),
+            ("blocked", _("Bloqués :"), _("ils refusent les programmes : à décocher, rien à corriger")),
+            ("down", _("En panne :"), _("sans doute passager, rien à corriger"))) if groups[key]]
+        if not rows:
+            self.health_names.pack_forget()
+            return
+        self.health_names.pack(fill="x", pady=(0, 6), after=self.health_top)
+        link_color = "#4a90e8" if dark else "#1f6fd1"
+        for key, title, todo in rows:
+            row = ttk.Frame(self.health_names)
+            row.pack(anchor="w", pady=1)
+            ttk.Label(row, text=f"● {title}", font="RJBold", foreground=site_health.COLORS[key][dark]).pack(
+                side="left")
+            names = groups[key]
+            for index, name in enumerate(names[:shown]):
+                comma = "," if index < min(len(names), shown) - 1 else ""
+                link = ttk.Label(row, text=self.site_title(name) + comma, cursor="hand2", foreground=link_color)
+                link.pack(side="left", padx=(4 if index == 0 else 2, 0))
+                link.bind("<Button-1>", lambda event, n=name: self.go_to_site(n))
+                Tooltip(link, site_health.describe(self.health_records.get(name))[2])
+            if len(names) > shown:
+                more = ttk.Label(row, text=_("et {count} autre(s)").format(count=len(names) - shown), cursor="hand2",
+                                 foreground=link_color)
+                more.pack(side="left", padx=(4, 0))
+                more.bind("<Button-1>", lambda event, k=key: self.health_menu(k, event.widget))
+            ttk.Label(row, text=f"· {todo}", style="Hint.TLabel").pack(side="left", padx=(8, 0))
+
+    def health_menu(self, key: str, widget: tk.Widget) -> None:
+        """The sites behind a count at the top, in a menu under it: a click on one goes to it in the tab."""
+        menu = tk.Menu(widget, tearoff=False)
+        names = self.health_groups.get(key, [])
+        titles = {"ok": _("Sites en bon état"), "fix": _("Sites à corriger"), "blocked": _("Sites bloqués"),
+                  "down": _("Sites en panne")}
+        menu.add_command(label=f"{titles[key]} ({len(names)})", state="disabled")
+        menu.add_separator()
+        for name in names:
+            line = site_health.describe(self.health_records.get(name))[1]
+            menu.add_command(label=f"{self.site_title(name)}  —  {line}", command=lambda n=name: self.go_to_site(n))
+        if not names:
+            menu.add_command(label=_("Aucun site"), state="disabled")
+        menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+
+    def go_to_site(self, name: str) -> None:
+        """Scrolls the Sites tab to this site if it is out of sight, then makes its line under it flash."""
+        check = self.site_checks.get(name)
+        if check is None or not check.winfo_exists():
+            return
+        inner = self.sites_inner
+        canvas = inner.master
+        self.root.update_idletasks()
+        if isinstance(canvas, tk.Canvas) and inner.winfo_height() > 1:
+            top = check.winfo_rooty() - inner.winfo_rooty()
+            seen_from, seen_to = canvas.canvasy(0), canvas.canvasy(canvas.winfo_height())
+            if top < seen_from or top + 80 > seen_to:
+                canvas.yview_moveto(max(0, top - 60) / inner.winfo_height())
+        check.focus_set()
+        label = self.site_health_labels[name][0]
+        color = "#6b5900" if self.theme == "dark" else "#fff176"
+        for delay, background in ((0, color), (450, ""), (650, color), (1700, "")):
+            label.after(delay, lambda b=background: label.winfo_exists() and label.configure(background=b))
+
     @staticmethod
     def _wrap_sites(width: int, hints: list[ttk.Label]) -> None:
-        ttk.Style().configure("Site.TCheckbutton", wraplength=max(100, width - 40))
+        # the column, less its border and padding (20 px) and the tick before the name (about 34 px)
+        ttk.Style().configure("Site.TCheckbutton", wraplength=max(90, width - 54))
         for hint in hints:
             hint.configure(wraplength=max(100, width - 44))
 

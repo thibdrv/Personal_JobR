@@ -35,6 +35,7 @@ _VALUES = [
     'États-Unis',
     'France',
     'Royaume-Uni',
+    'Andorre',
     'Publiée',
     'Expérience',
     'Contrat',

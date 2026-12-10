@@ -102,6 +102,7 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         self._tab(_("Expérience et villes"), self._build_filters)
         self._tab(_("Autres filtres"), self._build_more_filters)
         self._tab(_("Sites"), self._build_sites)
+        self.sites_tab_id = self.notebook.tabs()[-1]  # its title says how many sites can't be read any more
         self.companies_tab = self._tab(_("Entreprises"), self._build_companies)
         self.search_tab = ttk.Frame(self.notebook, padding=10)
         self.notebook.add(self.search_tab, text=_("Recherche"))
@@ -217,6 +218,9 @@ class App(ResultsTab, SettingsTabs, CompaniesTab, SearchTab, InfoTab):
         self.header_parts[3].configure(foreground=subtitle)
         self.table.tag_configure("expired", foreground="#7a7a7a" if dark else "#a0a0a0")
         self._show_stats()
+        if hasattr(self, "site_health_labels"):
+            self.refresh_site_health()
+        self.badges.refresh()
 
     def _style_texts(self) -> None:
         """The multi-line boxes are plain tk widgets: they need the theme's colours by hand."""

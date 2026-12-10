@@ -68,6 +68,10 @@ def apply(root: tk.Tk, theme: str) -> dict[str, str]:
     style.map("Chip.TButton", background=[("active", c["hover"])], lightcolor=[("active", c["hover"])],
               darkcolor=[("active", c["hover"])], bordercolor=[("active", c["accent"])])
 
+    # the message over an empty Results table: the colour of the table
+    style.configure("Empty.TFrame", background=c["field"])
+    style.configure("Empty.TLabel", background=c["field"], foreground=c["text"])
+
     # tabs
     style.configure("TNotebook", background=c["bg"], bordercolor=c["border"], lightcolor=c["bg"], darkcolor=c["bg"],
                     tabmargins=(0, 2, 0, 0))

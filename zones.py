@@ -1,9 +1,11 @@
 """Where an offer can be done from, and what its description says about where you must live.
 
 - zone(offer): "Chypre" (in Cyprus), "Europe / monde" (remote, open to Europe or to anyone), "États-Unis",
-  "France" or "Royaume-Uni" (only for people living there). From its place, its site and its work mode.
+  "France", "Royaume-Uni" or "Andorre" (in Andorra, or remote for people living there). From its place, its site
+  and its work mode.
 - location_warnings(text): what the posting asks that rules you out without the right to live and work in the
-  USA, the UK or France ("US citizen", "no visa sponsorship", "must be based in the UK").
+  USA, the UK, France or Andorra ("US citizen", "no visa sponsorship", "must be based in the UK", "permís de
+  treball").
 - us_hours(text): the US working hours it asks for ("EST hours", "overlap with Pacific time"), with the time
   difference with Cyprus.
 - REMOTE_COUNTRIES: the countries whose remote offers can be kept too (Sites tab), with their names on the sites.
@@ -14,8 +16,8 @@ tested in tests/test_zones.py.
 import re
 from typing import NamedTuple
 
-CYPRUS, OPEN, USA, FRANCE, UK = "Chypre", "Europe / monde", "États-Unis", "France", "Royaume-Uni"
-ZONES = [CYPRUS, OPEN, USA, FRANCE, UK]
+CYPRUS, OPEN, USA, FRANCE, UK, ANDORRA = "Chypre", "Europe / monde", "États-Unis", "France", "Royaume-Uni", "Andorre"
+ZONES = [CYPRUS, OPEN, USA, FRANCE, UK, ANDORRA]
 
 # "USA only", "Remote - US", "United States", "North America"
 _USA = re.compile(r"\b(?:usa|us|united states|(?:north )?america)\b|\bu\.s\.", re.IGNORECASE)
@@ -30,6 +32,7 @@ _OPEN = re.compile(r"\b(?:europe|european|emea|eu|worldwide|world|anywhere|globa
 _CYPRUS_SITES = ("ergodotisi", "cyprusjobs", "cypruswork", "fxcareer", "kariera", "careerfinders", "emeraldzebra",
                  "eures", "workable", "eurotechjobs", "relocate")
 _US_SITES = ("getit",)
+_ANDORRA_SITES = ("treballandorra", "workableandorra", "andorratools", "turijobs")  # all their offers are in Andorra, even when they don't say where
 
 
 class Country(NamedTuple):
@@ -47,6 +50,10 @@ REMOTE_COUNTRIES = {
     "uk": Country(UK, "United Kingdom", "united-kingdom", re.compile(
         r"\b(?:uk|united kingdom|great britain|britain|england|scotland|london|manchester|edinburgh)\b|\bu\.k\.",
         re.IGNORECASE)),
+    # the country and its parishes and villages ("Andorra la Vella", "Escaldes-Engordany", "Pas de la Casa")
+    "andorra": Country(ANDORRA, "Andorra", "andorra", re.compile(
+        r"\b(?:andorr[ae]|andorran|escaldes|engordany|encamp|canillo|ordino|la massana|sant juli[àa]|"
+        r"pas de la casa|soldeu|arinsal)\b", re.IGNORECASE)),
 }
 
 
@@ -60,6 +67,8 @@ def zone(offer: dict) -> str:
     site = re.sub(r"[^a-z0-9]", "", (offer.get("Site", "") or "").lower())
     if site.startswith(_US_SITES):
         return USA
+    if site.startswith(_ANDORRA_SITES):
+        return ANDORRA
     if _CYPRUS.search(place):
         return CYPRUS
     if not _OPEN.search(place):  # only for people living in one country: "Remote - US", "UK Only", "Portugal, France"
@@ -97,6 +106,11 @@ _WARNINGS = [
      "Il faut vivre et pouvoir travailler au Royaume-Uni"),
     (_must_live_in(r"france", r"|\b(?:résider|résident|résidente|basée?|domiciliée?|habiter|vivre) en france\b"),
      "Il faut vivre en France"),
+    # Andorran offers, in Catalan, Spanish or French: "Comptar amb permís de treball i residència"
+    (re.compile(r"\bperm[íi]s de (?:treball|residència)|\bpermiso de (?:trabajo|residencia)|"
+                r"\bautoritzaci[óo] (?:de residència i )?(?:de )?treball|\bpermis de (?:travail|séjour) (?:en|d')"
+                r" ?andorr|\b(?:work|residence) permit (?:in|for) andorra", re.IGNORECASE),
+     "Il faut un permis de travail en Andorre"),
 ]
 
 WARNING_BADGES = [badge for _pattern, badge in _WARNINGS]  # shown translated

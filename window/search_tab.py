@@ -337,11 +337,14 @@ class SearchTab:
 
     def _finish(self, code: int) -> None:
         self.process = None
+        problems = self.refresh_site_health()  # the Sites tab: how each site did
         self._search_button_look("start")
         elapsed = time.monotonic() - self.run.get("started", time.monotonic())
         if code == 0:
             self.progress.configure(value=100)
-            self.status.configure(text=_("Terminé en {time}.").format(time=duration(elapsed)))
+            self.status.configure(text=_("Terminé en {time}.").format(time=duration(elapsed)) + (
+                " " + _("{count} site(s) ne se lisent plus : voir l'onglet Sites.").format(count=problems)
+                if problems else ""))
             self.load_offers(then=self._show_new_offers)
             self._show_last_run()
             self._show_backups()

@@ -34,7 +34,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TITLE = "Retrieve Job"
 # Results table: column -> (heading, width); the headings are translated when shown
 TABLE_COLUMNS = {"Score": ("Score", 45), "Titre": ("Titre", 250), "Statut": ("Statut", 85),
-                 "Entreprise": ("Entreprise", 115), "Ville": ("Ville", 90), "Zone": ("Zone", 80),
+                 "Entreprise": ("Entreprise", 115), "Ville": ("Ville", 90), "Zone": ("Zone", 100),
                  "Catégorie": ("Catégorie", 115),
                  "Expérience": ("Expérience", 75), "Contrat": ("Contrat", 85), "Mode de travail": ("Mode", 75),
                  "Salaire": ("Salaire", 90), "Site": ("Site", 85)}
@@ -68,7 +68,8 @@ DENSITIES = {"compact": ("Compactes", 0.8), "normal": ("Normales", 1.0), "airy":
 ROW_HEIGHT = 26  # pixels of a table row at normal size
 # Fonts of the window, by name, so that changing the text size changes them everywhere at once
 FONTS = {"RJText": ("Segoe UI", 9, "normal"), "RJBold": ("Segoe UI", 9, "bold"), "RJSection": ("Segoe UI", 10, "bold"),
-         "RJTitle": ("Segoe UI", 16, "bold"), "RJNumber": ("Segoe UI", 20, "bold"), "RJLog": ("Consolas", 9, "normal")}
+         "RJTitle": ("Segoe UI", 16, "bold"), "RJNumber": ("Segoe UI", 20, "bold"), "RJLog": ("Consolas", 9, "normal"),
+         "RJBadge": ("Segoe UI", 8, "normal")}
 _base_sizes: dict[str, int] = {}
 _fonts: dict[str, tkfont.Font] = {}
 
@@ -138,6 +139,45 @@ def marker(category_color: str | None, status_color: str | None) -> tk.PhotoImag
             elif status_color and 16 <= x <= 28 and 3 <= y <= 11 and not (x in (16, 28) and y in (3, 11)):
                 image.put(status_color, (x, y))  # badge with its corners cut
     return image
+
+
+class Tooltip:
+    """More text in a small box, shown while the pointer rests on a widget. The box goes below-right of the pointer
+    (or to its left near the edge of the screen), never under it: the pointer stays on the widget."""
+
+    def __init__(self, widget: tk.Widget, text: str = ""):
+        self.widget, self.text = widget, text
+        self.window: tk.Toplevel | None = None
+        self.waiting: str | None = None
+        widget.bind("<Enter>", self._later, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _later(self, _event=None) -> None:
+        self._hide()
+        self.waiting = self.widget.after(450, self._show)
+
+    def _show(self) -> None:
+        self.waiting = None
+        if not self.text or not self.widget.winfo_exists():
+            return
+        self.window = tk.Toplevel(self.widget)
+        self.window.overrideredirect(True)
+        tk.Label(self.window, text=self.text, justify="left", wraplength=360, font="RJText", background="#2b2b2b",
+                 foreground="#ffffff", padx=9, pady=6).pack()
+        self.window.update_idletasks()
+        x, y = self.widget.winfo_pointerx() + 14, self.widget.winfo_pointery() + 18
+        if x + self.window.winfo_width() > self.widget.winfo_screenwidth():
+            x = self.widget.winfo_pointerx() - 14 - self.window.winfo_width()
+        self.window.geometry(f"+{max(0, x)}+{y}")
+
+    def _hide(self, _event=None) -> None:
+        if self.waiting:
+            self.widget.after_cancel(self.waiting)
+            self.waiting = None
+        if self.window is not None:
+            self.window.destroy()
+            self.window = None
 
 
 class Scrollable(ttk.Frame):
