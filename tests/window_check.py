@@ -5,10 +5,14 @@ undoes them, and checks that nothing raised an error, that nothing held the wind
 and that the changes reached jobs.xlsx. Prints what went wrong and exits with 1, or exits with 0.
 Exit code 77: no screen to open a window on (the test is then skipped).
 """
+import faulthandler
 import os
 import sys
 import time
 from pathlib import Path
+
+# Stuck (a dialog nobody closes, a loop of events)? Before test_window.py gives up, say where: the stack of each thread
+faulthandler.dump_traceback_later(240, exit=True)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 assert os.environ.get("RETRIEVE_JOB_HOME"), "run it through tests/test_window.py: it needs its own folder"
@@ -40,6 +44,7 @@ def made_up_offers(count: int) -> list[dict]:
 
 
 def step(name: str, action) -> None:
+    print(f"step: {name}", file=sys.stderr, flush=True)  # the last one tells where it stopped, if it does
     started = time.perf_counter()
     try:
         action()

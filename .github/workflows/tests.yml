@@ -22,6 +22,18 @@ jobs:
       - name: Checks (logic, Excel file, translations, the window on a virtual screen)
         run: xvfb-run -a python -m unittest -v
 
+  # Windows too: the Windows release is built after these checks pass there
+  tests-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Checks (logic, Excel file, translations, the real window)
+        run: python -m unittest -v
+
   job-sites:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

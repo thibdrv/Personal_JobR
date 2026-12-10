@@ -21,6 +21,11 @@ class Window(unittest.TestCase):
                                     env={**os.environ, "RETRIEVE_JOB_HOME": home, "PYTHONIOENCODING": "utf-8"})
         if result.returncode == 77:
             self.skipTest("no screen to open a window on")
+        if result.returncode and os.environ.get("GITHUB_ACTIONS"):
+            # an annotation on the run, which GitHub shows (and gives through its API) without signing in
+            text = (result.stdout + result.stderr)[-6000:]
+            text = text.replace("%", "%25").replace(chr(13), "%0D").replace(chr(10), "%0A")  # one line
+            print("::error title=Window check::" + text, flush=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
